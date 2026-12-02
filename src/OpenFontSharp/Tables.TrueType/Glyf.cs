@@ -36,10 +36,14 @@ namespace OpenFontSharp.Tables.TrueType
 
             for (int i = 0; i < glyphCount; i++)
             {
-                reader.BaseStream.Seek(tableOffset + locations.Offsets[i], SeekOrigin.Begin);//reset                  
+                if (locations.Offsets[i] > locations.Offsets[i + 1] || locations.Offsets[i + 1] > TableLength)
+                    throw new InvalidDataException("Glyph locations exceed the glyf table.");
+                reader.BaseStream.Seek((long)tableOffset + locations.Offsets[i], SeekOrigin.Begin);//reset
                 uint length = locations.Offsets[i + 1] - locations.Offsets[i];
                 if (length > 0)
                 {
+                    if (length < 10 || reader.BaseStream.Length - reader.BaseStream.Position < length)
+                        throw new InvalidDataException("The glyph record is truncated.");
                     //https://www.microsoft.com/typography/OTSPEC/glyf.htm
                     //header, 
                     //Type 	    Name 	            Description
@@ -52,7 +56,7 @@ namespace OpenFontSharp.Tables.TrueType
                     if (contoursCount >= 0)
                     {
                         Bounds bounds = Utils.ReadBounds(reader);
-                        glyphs[i] = ReadSimpleGlyph(reader, contoursCount, bounds, (ushort)i);
+                        glyphs[i] = ReadSimpleGlyph(reader, contoursCount, bounds, (ushort)i, length);
                     }
                     else
                     {
@@ -187,7 +191,7 @@ namespace OpenFontSharp.Tables.TrueType
             YSignOrSame = 1 << 5
         }
 
-        static Glyph ReadSimpleGlyph(BinaryReader reader, int contourCount, Bounds bounds, ushort index)
+        static Glyph ReadSimpleGlyph(BinaryReader reader, int contourCount, Bounds bounds, ushort index, uint length)
         {
             //https://docs.microsoft.com/en-us/typography/opentype/spec/glyf
             //Simple Glyph Description
@@ -201,6 +205,20 @@ namespace OpenFontSharp.Tables.TrueType
             //uint8 	flags[variable] 	                    Array of flags for each coordinate in outline; variable is the number of flags.
             //uint8 or int16 	xCoordinates[variable] 	        First coordinates relative to (0,0); others are relative to previous point.
             //uint8 or int16 	yCoordinates[variable] 	        First coordinates relative to (0,0); others are relative to previous point.
+
+            if (contourCount == 0)
+            {
+                if (length < 12)
+                    return new Glyph([], [], bounds, null, index);
+
+                ushort instructionLength = reader.ReadUInt16();
+                if (instructionLength > length - 12)
+                    throw new InvalidDataException("The zero-contour glyph instructions are truncated.");
+                byte[] glyphInstructions = reader.ReadBytes(instructionLength);
+                if (glyphInstructions.Length != instructionLength)
+                    throw new InvalidDataException("The zero-contour glyph instructions are truncated.");
+                return new Glyph([], [], bounds, glyphInstructions, index);
+            }
 
             ushort[] endPoints = Utils.ReadUInt16Array(reader, contourCount);
             //-------------------------------------------------------
