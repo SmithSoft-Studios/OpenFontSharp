@@ -202,6 +202,9 @@ namespace OpenFontSharp.Tables.TrueType
             //uint8 or int16 	xCoordinates[variable] 	        First coordinates relative to (0,0); others are relative to previous point.
             //uint8 or int16 	yCoordinates[variable] 	        First coordinates relative to (0,0); others are relative to previous point.
 
+            if (contourCount == 0)
+                return new Glyph([], [], bounds, [], index);
+
             ushort[] endPoints = Utils.ReadUInt16Array(reader, contourCount);
             //-------------------------------------------------------
             ushort instructionLen = reader.ReadUInt16();

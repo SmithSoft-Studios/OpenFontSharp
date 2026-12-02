@@ -8,6 +8,24 @@ namespace OpenFontSharp.Tests;
 public class ParserRobustnessAuditTests
 {
     [Fact]
+    public void ZeroContourSimpleGlyphIsReadAsAnEmptyGlyph()
+    {
+        var glyf = typeof(Typeface).Assembly.GetType("OpenFontSharp.Tables.TrueType.Glyf")!;
+        var method = glyf.GetMethod("ReadSimpleGlyph", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var boundsType = typeof(Typeface).Assembly.GetType("OpenFontSharp.Bounds")!;
+        var bounds = boundsType.GetField("Zero", BindingFlags.Public | BindingFlags.Static)!.GetValue(null);
+        using var reader = (BinaryReader)Activator.CreateInstance(
+            typeof(Typeface).Assembly.GetType("OpenFontSharp.ByteOrderSwappingBinaryReader")!,
+            new MemoryStream([0, 0]))!;
+
+        var glyph = method.Invoke(null, [reader, 0, bounds!, (ushort)1]);
+        glyph.Should().NotBeNull();
+        var glyphType = typeof(Typeface).Assembly.GetType("OpenFontSharp.Glyph")!;
+        glyphType.GetProperty("GlyphPoints")!.GetValue(glyph).Should().BeAssignableTo<GlyphPointF[]>().Which.Should().BeEmpty();
+        glyphType.GetProperty("EndPoints")!.GetValue(glyph).Should().BeAssignableTo<ushort[]>().Which.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Format12CmapRejectsReservedFieldsAndOversizedGroupCounts()
     {
         byte[] original = FontFiles.Bytes(FontFiles.RobotoRegular);
