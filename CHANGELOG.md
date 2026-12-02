@@ -7,7 +7,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ## [1.4.1]
 
 ### Fixed
-- TrueType simple glyph records with zero contours are read as empty glyphs instead of failing.
+- TrueType simple glyph records with zero contours are read as empty glyphs instead of failing; optional hinting instructions are preserved and truncated records are rejected.
 
 ## [1.4.0]
 

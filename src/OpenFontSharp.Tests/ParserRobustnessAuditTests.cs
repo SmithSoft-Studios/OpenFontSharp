@@ -2,27 +2,107 @@ using System.Buffers.Binary;
 using System.Reflection;
 using OpenFontSharp.Subsetting;
 using OpenFontSharp.Tests.Subsetting;
+using OpenFontSharp.TrueTypeInterperter;
 
 namespace OpenFontSharp.Tests;
 
 public class ParserRobustnessAuditTests
 {
-    [Fact]
-    public void ZeroContourSimpleGlyphIsReadAsAnEmptyGlyph()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Read_ZeroContourGlyphWithoutInstructions_ReturnsEmptyGlyph(bool hasLengthField)
     {
-        var glyf = typeof(Typeface).Assembly.GetType("OpenFontSharp.Tables.TrueType.Glyf")!;
-        var method = glyf.GetMethod("ReadSimpleGlyph", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var boundsType = typeof(Typeface).Assembly.GetType("OpenFontSharp.Bounds")!;
-        var bounds = boundsType.GetField("Zero", BindingFlags.Public | BindingFlags.Static)!.GetValue(null);
-        using var reader = (BinaryReader)Activator.CreateInstance(
-            typeof(Typeface).Assembly.GetType("OpenFontSharp.ByteOrderSwappingBinaryReader")!,
-            new MemoryStream([0, 0]))!;
+        var face = FontFiles.Load(ZeroContourFont(hasLengthField ? [0, 0] : []));
+        var glyph = face.GetGlyph(0);
 
-        var glyph = method.Invoke(null, [reader, 0, bounds!, (ushort)1]);
-        glyph.Should().NotBeNull();
-        var glyphType = typeof(Typeface).Assembly.GetType("OpenFontSharp.Glyph")!;
-        glyphType.GetProperty("GlyphPoints")!.GetValue(glyph).Should().BeAssignableTo<GlyphPointF[]>().Which.Should().BeEmpty();
-        glyphType.GetProperty("EndPoints")!.GetValue(glyph).Should().BeAssignableTo<ushort[]>().Which.Should().BeEmpty();
+        glyph.GlyphPoints.Should().BeEmpty();
+        glyph.EndPoints.Should().BeEmpty();
+        glyph.HasGlyphInstructions.Should().Be(hasLengthField);
+        face.GetGlyph(1).GlyphPoints.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Read_ZeroContourGlyphWithInstructions_HintsPhantomPoints()
+    {
+        var face = FontFiles.Load(ZeroContourFont([0, 4, 0xb1, 1, 64, 0x38]));
+        var interpreter = new TrueTypeInterpreter { Typeface = face };
+
+        var points = interpreter.HintGlyph(0, 10);
+
+        points.Should().HaveCount(4);
+        points[1].X.Should().BeApproximately(6, 0.001f);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0, 4, 0xb1, 1 })]
+    public void Read_ZeroContourGlyphWithTruncatedInstructions_Throws(byte[] data)
+    {
+        Action read = () => FontFiles.Load(ZeroContourFont(data));
+
+        read.Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
+    public void Read_ZeroContourGlyphWithTruncatedHeader_Throws()
+    {
+        Action read = () => FontFiles.Load(ZeroContourFont([], 9));
+
+        read.Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
+    public void Read_ZeroContourGlyphWithSinglePaddingByte_HasNoInstructions()
+    {
+        var face = FontFiles.Load(ZeroContourFont([0]));
+
+        face.GetGlyph(0).HasGlyphInstructions.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Read_InvalidGlyphLocations_Throws(int locationMutation)
+    {
+        Action read = () => FontFiles.Load(ZeroContourFont([], locationMutation: locationMutation));
+
+        read.Should().Throw<InvalidDataException>();
+    }
+
+    private static byte[] ZeroContourFont(byte[] glyphData, int headerLength = 10, int locationMutation = 0)
+    {
+        var writer = new TtfWriter();
+        byte[] head = new byte[54], maxp = new byte[32], hhea = new byte[36];
+        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(0), 0x10000);
+        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(12), 0x5f0f3cf5);
+        BinaryPrimitives.WriteUInt16BigEndian(head.AsSpan(18), 1000);
+        BinaryPrimitives.WriteUInt16BigEndian(head.AsSpan(50), 1);
+        BinaryPrimitives.WriteUInt32BigEndian(maxp.AsSpan(0), 0x10000);
+        BinaryPrimitives.WriteUInt16BigEndian(maxp.AsSpan(4), 2);
+        BinaryPrimitives.WriteUInt16BigEndian(maxp.AsSpan(14), 2);
+        BinaryPrimitives.WriteUInt16BigEndian(maxp.AsSpan(24), 16);
+        BinaryPrimitives.WriteUInt16BigEndian(hhea.AsSpan(34), 1);
+        byte[] hmtx = [1, 0xf4, 0, 0, 0, 0];
+        byte[] glyf = [.. new byte[headerLength], .. glyphData, .. new byte[10]];
+        byte[] loca = new byte[12];
+        BinaryPrimitives.WriteUInt32BigEndian(loca.AsSpan(4), (uint)(headerLength + glyphData.Length));
+        BinaryPrimitives.WriteUInt32BigEndian(loca.AsSpan(8), (uint)glyf.Length);
+        if (locationMutation == 1)
+            BinaryPrimitives.WriteUInt32BigEndian(loca.AsSpan(8), (uint)glyf.Length + 1);
+        else if (locationMutation == 2)
+            BinaryPrimitives.WriteUInt32BigEndian(loca.AsSpan(8), 0);
+        writer.AddTable("head", head);
+        writer.AddTable("maxp", maxp);
+        writer.AddTable("hhea", hhea);
+        writer.AddTable("hmtx", hmtx);
+        writer.AddTable("OS/2", new byte[78]);
+        writer.AddTable("name", [0, 0, 0, 0, 0, 6]);
+        writer.AddTable("cmap", new byte[4]);
+        writer.AddTable("cvt ", [0, 0]);
+        writer.AddTable("prep", [1]);
+        writer.AddTable("loca", loca);
+        writer.AddTable("glyf", glyf);
+        return writer.Build();
     }
 
     [Fact]
