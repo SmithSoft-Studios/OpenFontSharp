@@ -4,6 +4,11 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+## [1.4.1]
+
+### Fixed
+- TrueType simple glyph records with zero contours are read as empty glyphs instead of failing.
+
 ## [1.4.0]
 
 ### Added
