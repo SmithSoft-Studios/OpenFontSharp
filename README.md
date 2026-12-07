@@ -94,6 +94,8 @@ if (typeface.WasTableSkipped("GPOS"))
 
 By default, no groups are skipped. Required metadata, cmap, horizontal metrics, and outline data are always loaded. Available groups are `AdvancedLayout` (GDEF/GSUB/GPOS/BASE/JSTF), `Variation`, `Color` (COLR/CPAL), `Svg`, `Math`, `Hinting`, and `VerticalMetrics`. Bitmap data needed to read a bitmap-only font is always loaded. A skipped table and an absent table both leave the corresponding optional API unavailable; use `WasTableSkipped("TAG")` to distinguish them. Skipping advanced layout can reduce shaping features; `BasicLatinShaper` may omit substitutions or positioning and use its available fallback behavior. WOFF and WOFF2 data is still decoded before optional tables are skipped. `ReadPreview` remains the lighter choice when glyph outlines are not needed.
 
+For Unicode-only character lookup, set `CharacterMapMode = CharacterMapMode.Unicode` in `FontReadOptions`. This selects one Unicode cmap rather than falling back to Macintosh or other encodings for missing characters; for example, Great Vibes no longer maps U+0080 to the Macintosh code for Ä. Existing `Read` overloads and default options retain legacy behavior. Unicode mode throws `OpenFontNotSupportedException` when the font has no Unicode cmap or its preferred subtable format is unsupported. `CollectUnicode` still enumerates the underlying platform subtables rather than the chosen lookup map. See [compatibility notes](docs/COMPATIBILITY.md#unicode-character-map-selection) for selection order and limitations.
+
 ### Basic shaping
 
 ```csharp

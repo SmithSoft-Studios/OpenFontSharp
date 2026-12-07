@@ -5,6 +5,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ## [Unreleased]
 
 ### Added
+- Opt-in `CharacterMapMode.Unicode` selects one Unicode cmap and avoids interpreting Macintosh character codes as Unicode. Existing reads and default options preserve legacy lookup behavior; missing or unsupported preferred Unicode subtables raise `OpenFontNotSupportedException`.
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed

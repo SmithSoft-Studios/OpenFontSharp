@@ -257,15 +257,15 @@ namespace OpenFontSharp
         public Typeface? Read(Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full)
             => ReadCore(stream, streamStartOffset, readFlags, null);
 
-        /// <summary>Reads a typeface while optionally omitting selected optional table groups.</summary>
+        /// <summary>Reads a typeface with configurable character-map selection and optional table groups.</summary>
         /// <param name="stream">A readable, seekable stream. The reader closes it when finished.</param>
-        /// <param name="options">The optional table groups to skip; required metadata, mappings, metrics, and outlines are always loaded.</param>
+        /// <param name="options">Character-map selection and optional table groups to skip; required data is always loaded.</param>
         /// <param name="streamStartOffset">The member offset obtained from <see cref="ReadPreview"/>, or zero for a standalone font.</param>
         /// <returns>The parsed font, or null for a collection without a member offset or when decoding fails.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
-        /// <exception cref="ArgumentOutOfRangeException"><paramref name="options"/> contains an unknown table group.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="options"/> contains an unknown table group or character-map mode.</exception>
         /// <exception cref="InvalidDataException">The font data is truncated, malformed, or missing a required font table.</exception>
-        /// <exception cref="OpenFontNotSupportedException">The outline format is not supported.</exception>
+        /// <exception cref="OpenFontNotSupportedException">The outline format or requested Unicode character map is not supported.</exception>
         /// <exception cref="NotSupportedException">The WOFF2 font is a collection or no Brotli hook is installed.</exception>
         public Typeface? ReadWithOptions(Stream stream, FontReadOptions options, int streamStartOffset = 0)
         {
@@ -647,6 +647,8 @@ namespace OpenFontSharp
             typeface._useTypographicMertic = os2Select.USE_TYPO_METRICS;
 
             Cmap cmaps = rd.ReadRequired(new Cmap());
+            if (readOptions.CharacterMapMode == CharacterMapMode.Unicode)
+                cmaps.SelectUnicodeMap();
             if ((readOptions.SkipTableGroups & FontTableGroups.VerticalMetrics) == 0)
                 _ = rd.Read(new VerticalDeviceMetrics());
             Kern? kern = rd.Read(new Kern());

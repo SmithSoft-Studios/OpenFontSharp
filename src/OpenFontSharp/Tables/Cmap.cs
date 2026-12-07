@@ -88,6 +88,7 @@ namespace OpenFontSharp.Tables
         public override string Name => _N;
 
         CharacterMap[]? _charMaps;
+        CharacterMap? _unicodeMap;
         List<CharMapFormat14>? _charMap14List;
         readonly ConcurrentDictionary<int, ushort> _codepointToGlyphs = new ConcurrentDictionary<int, ushort>();
 
@@ -108,28 +109,36 @@ namespace OpenFontSharp.Tables
 
             skipNextCodepoint = false; //default
 
+            if (_unicodeMap != null &&
+                (codepoint < 0 || codepoint > 0x10ffff || codepoint is >= 0xd800 and <= 0xdfff))
+                return 0;
+
             if (!_codepointToGlyphs.TryGetValue(codepoint, out ushort found))
             {
                 CharacterMap[] charMaps = _charMaps
                     ?? throw new NullReferenceException("The character map table has not been loaded.");
-                for (int i = 0; i < charMaps.Length; ++i)
+                if (_unicodeMap != null)
                 {
-                    CharacterMap cmap = charMaps[i];
-
-
-
-                    if (found == 0)
+                    found = _unicodeMap.GetGlyphIndex(codepoint);
+                }
+                else
+                {
+                    for (int i = 0; i < charMaps.Length; ++i)
                     {
-                        found = cmap.GetGlyphIndex(codepoint);
-                    }
-                    else if (cmap.PlatformId == 3 && cmap.EncodingId == 1)
-                    {
-                        //...When building a Unicode font for Windows, 
-                        // the platform ID should be 3 and the encoding ID should be 1
-                        ushort glyphIndex = cmap.GetGlyphIndex(codepoint); //glyphIndex=> gid
-                        if (glyphIndex != 0)
+                        CharacterMap cmap = charMaps[i];
+                        if (found == 0)
                         {
-                            found = glyphIndex;
+                            found = cmap.GetGlyphIndex(codepoint);
+                        }
+                        else if (cmap.PlatformId == 3 && cmap.EncodingId == 1)
+                        {
+                            //...When building a Unicode font for Windows,
+                            // the platform ID should be 3 and the encoding ID should be 1
+                            ushort glyphIndex = cmap.GetGlyphIndex(codepoint); //glyphIndex=> gid
+                            if (glyphIndex != 0)
+                            {
+                                found = glyphIndex;
+                            }
                         }
                     }
                 }
@@ -152,6 +161,38 @@ namespace OpenFontSharp.Tables
                 }
             }
             return found;
+        }
+
+        internal static int UnicodePriority(int platform, int encoding) => (platform, encoding) switch
+        {
+            (3, 10) => 6,
+            (0, 6) => 5,
+            (0, 4) => 4,
+            (3, 1) => 3,
+            (0, >= 0 and <= 3) => 2,
+            _ => -1
+        };
+
+        internal void SelectUnicodeMap()
+        {
+            CharacterMap[] maps = _charMaps
+                ?? throw new InvalidOperationException("The character map table has not been loaded.");
+            int priority = -1;
+            foreach (CharacterMap map in maps)
+            {
+                int candidate = UnicodePriority(map.PlatformId, map.EncodingId);
+                if (candidate > priority)
+                {
+                    _unicodeMap = map;
+                    priority = candidate;
+                }
+            }
+            if (_unicodeMap == null)
+                throw new OpenFontNotSupportedException("The font has no Unicode cmap subtable.");
+            if (_unicodeMap is NullCharMap or CharMapFormat14)
+                throw new OpenFontNotSupportedException("The preferred Unicode cmap subtable format is not supported.");
+
+            _charMap14List?.RemoveAll(map => map.PlatformId != 0 || map.EncodingId != 5);
         }
 
         /// <summary>

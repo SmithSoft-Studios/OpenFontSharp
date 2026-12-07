@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using OpenFontSharp.Tables;
 
 namespace OpenFontSharp.Subsetting;
 
@@ -135,15 +136,7 @@ internal static class UnicodeCmapBuilder
             int record = 4 + 8 * i;
             int platform = Read16(source, record), encoding = Read16(source, record + 2);
             // Choose one Unicode encoding, preferring full repertoire over BMP.
-            int candidate = (platform, encoding) switch
-            {
-                (3, 10) => 6,
-                (0, 6) => 5,
-                (0, 4) => 4,
-                (3, 1) => 3,
-                (0, >= 0 and <= 3) => 2,
-                _ => -1
-            };
+            int candidate = Cmap.UnicodePriority(platform, encoding);
             if (candidate <= priority)
                 continue;
             uint offset = Read32(source, record + 4);
