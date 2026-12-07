@@ -157,7 +157,7 @@ namespace OpenFontSharp.WebFont
         }
 
 
-        internal bool Read(Typeface typeface, BinaryReader reader, RestoreTicket? ticket)
+        internal bool Read(Typeface typeface, BinaryReader reader, RestoreTicket? ticket, FontReadOptions? readOptions = null)
         {
             //WOFF File
             //WOFFHeader        File header with basic font type and version, along with offsets to metadata and private data blocks.
@@ -207,7 +207,7 @@ namespace OpenFontSharp.WebFont
                     {
                         decompressStream.Position = 0;
                         OpenFontReader openFontReader = new OpenFontReader();
-                        return openFontReader.ReadTableEntryCollection(typeface, ticket, tableEntryCollection, reader2);
+                        return openFontReader.ReadTableEntryCollection(typeface, ticket, tableEntryCollection, reader2, readOptions);
                     }
                 }
             }

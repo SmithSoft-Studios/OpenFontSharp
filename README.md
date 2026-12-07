@@ -78,7 +78,21 @@ var member = reader.Read(File.OpenRead("Fonts.ttc"), memberOffset)
     ?? throw new InvalidOperationException("The member could not be decoded.");
 ```
 
-`Read` cannot select an entire collection at offset zero: use `ReadPreview` to obtain a member offset. A collection-level preview has no `NameEntry` or `OS2Table`; inspect its members instead. `ReadFlags` values are currently reserved and do not restrict the tables loaded; use `ReadPreview` when you need a lightweight read.
+`Read` cannot select an entire collection at offset zero: use `ReadPreview` to obtain a member offset. A collection-level preview has no `NameEntry` or `OS2Table`; inspect its members instead. The legacy `ReadFlags` values remain reserved and do not restrict loaded tables. For a functional typeface that omits selected optional tables, use `ReadWithOptions`:
+
+```csharp
+var typeface = new OpenFontReader().ReadWithOptions(
+    File.OpenRead("Font.ttf"),
+    new FontReadOptions
+    {
+        SkipTableGroups = FontTableGroups.AdvancedLayout | FontTableGroups.Svg
+    }) ?? throw new InvalidOperationException("The font could not be read.");
+
+if (typeface.WasTableSkipped("GPOS"))
+    Console.WriteLine("GPOS was present but not loaded.");
+```
+
+By default, no groups are skipped. Required metadata, cmap, horizontal metrics, and outline data are always loaded. Available groups are `AdvancedLayout` (GDEF/GSUB/GPOS/BASE/JSTF), `Variation`, `Color` (COLR/CPAL), `Svg`, `Math`, `Hinting`, and `VerticalMetrics`. Bitmap data needed to read a bitmap-only font is always loaded. A skipped table and an absent table both leave the corresponding optional API unavailable; use `WasTableSkipped("TAG")` to distinguish them. Skipping advanced layout can reduce shaping features; `BasicLatinShaper` may omit substitutions or positioning and use its available fallback behavior. WOFF and WOFF2 data is still decoded before optional tables are skipped. `ReadPreview` remains the lighter choice when glyph outlines are not needed.
 
 ### Basic shaping
 

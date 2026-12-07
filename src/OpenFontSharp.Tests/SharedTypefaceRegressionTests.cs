@@ -76,6 +76,205 @@ public class SharedTypefaceRegressionTests
     }
 
     [Fact]
+    public async Task ConcurrentSvgColdReadsUseSafelyPublishedIndex()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoRegular);
+        byte[] fontBytes = AddOrReplaceTable(source, "SVG ", BuildSvgTable());
+        var face = FontFiles.Load(fontBytes);
+        using var start = new ManualResetEventSlim();
+        var tasks = Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+        {
+            start.Wait();
+            for (int i = 0; i < 100; i++)
+            {
+                ushort glyph = (ushort)(1 + (i + worker) % 2);
+                string expected = glyph == 1 ? "<svg>one</svg>" : "<svg>two</svg>";
+                var output = new StringBuilder();
+                face.ReadSvgContent(glyph, output);
+                Assert.Equal(expected, output.ToString());
+            }
+        })).ToArray();
+        start.Set();
+        await Task.WhenAll(tasks);
+    }
+
+    [Theory]
+    [InlineData("GPOS", FontTableGroups.AdvancedLayout)]
+    [InlineData("STAT", FontTableGroups.Variation)]
+    [InlineData("COLR", FontTableGroups.Color)]
+    [InlineData("SVG ", FontTableGroups.Svg)]
+    [InlineData("MATH", FontTableGroups.Math)]
+    [InlineData("prep", FontTableGroups.Hinting)]
+    [InlineData("vhea", FontTableGroups.VerticalMetrics)]
+    public void OptionalGroupsCanBeSkippedWithoutSkippingRequiredFontData(string tableTag, FontTableGroups group)
+    {
+        byte[] invalidData = tableTag == "STAT" ? Enumerable.Repeat((byte)0xff, 32).ToArray() : [0];
+        byte[] bytes = AddOrReplaceTable(FontFiles.Bytes(FontFiles.RobotoRegular), tableTag, invalidData);
+        if (tableTag is "COLR" or "SVG " or "vhea" or "STAT")
+            Assert.Throws<InvalidDataException>(() => FontFiles.Load(bytes));
+        else if (tableTag == "MATH")
+            Assert.Throws<OpenFontNotSupportedException>(() => FontFiles.Load(bytes));
+        else if (tableTag == "prep")
+            Assert.True(FontFiles.Load(bytes).HasPrepProgramBuffer);
+
+        var options = new FontReadOptions { SkipTableGroups = group };
+        using var stream = new MemoryStream(bytes);
+        var face = new OpenFontReader().ReadWithOptions(stream, options);
+
+        Assert.NotNull(face);
+        Assert.True(face.WasTableSkipped(tableTag));
+        Assert.False(face.WasTableSkipped("head"));
+        Assert.True(face.GlyphCount > 0);
+        Assert.NotEqual((ushort)0, face.GetGlyphIndex('A'));
+        if (tableTag == "prep")
+            Assert.False(face.HasPrepProgramBuffer);
+    }
+
+    [Fact]
+    public void LegacyReadFlagsStillLoadAllTablesAndDefaultOptionsLoadAllGroups()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.RobotoRegular);
+        Typeface face = FontFiles.Load(bytes);
+        Assert.NotNull(face.GPOSTable);
+        Assert.NotNull(face.GSUBTable);
+        Assert.False(face.WasTableSkipped("GPOS"));
+        Assert.False(face.WasTableSkipped("GSUB"));
+
+        using var legacyStream = new MemoryStream(bytes);
+        var legacyFace = new OpenFontReader().Read(legacyStream, 0, ReadFlags.AdvancedLayout);
+        Assert.NotNull(legacyFace);
+        Assert.NotNull(legacyFace.GPOSTable);
+        Assert.False(legacyFace.WasTableSkipped("GPOS"));
+
+        using var defaultOffsetStream = new MemoryStream(bytes);
+        var defaultOffsetFace = new OpenFontReader().Read(defaultOffsetStream, default);
+        Assert.NotNull(defaultOffsetFace);
+        Assert.NotNull(defaultOffsetFace.GPOSTable);
+
+        var defaultOptionsFace = ReadWithOptions(bytes, new FontReadOptions());
+        Assert.NotNull(defaultOptionsFace.GPOSTable);
+        Assert.NotNull(defaultOptionsFace.GSUBTable);
+        Assert.False(defaultOptionsFace.WasTableSkipped("GPOS"));
+    }
+
+    [Theory]
+    [InlineData(FontFiles.RobotoWoff)]
+    [InlineData(FontFiles.RobotoWoff2)]
+    public void SelectiveLoadingIsPreservedThroughWebFontDecoding(string fontPath)
+    {
+        var face = ReadWithOptions(FontFiles.Bytes(fontPath),
+            new FontReadOptions { SkipTableGroups = FontTableGroups.AdvancedLayout });
+        Assert.True(face.GlyphCount > 0);
+        Assert.Null(face.GPOSTable);
+        Assert.Null(face.GSUBTable);
+        Assert.True(face.WasTableSkipped("GPOS"));
+        Assert.True(face.WasTableSkipped("GSUB"));
+    }
+
+    [Fact]
+    public void BasicShapingRemainsUsableWhenAdvancedLayoutIsSkipped()
+    {
+        var face = ReadWithOptions(FontFiles.Bytes(FontFiles.RobotoRegular),
+            new FontReadOptions { SkipTableGroups = FontTableGroups.AdvancedLayout });
+        var shaped = BasicLatinShaper.Shape(face, "office AV", new ShapingOptions { EnableGposPositioning = true });
+        Assert.NotEmpty(shaped.GlyphIds);
+        Assert.Equal(shaped.GlyphIds.Length, shaped.Advances.Length);
+        Assert.True(face.WasTableSkipped("GSUB"));
+        Assert.True(face.WasTableSkipped("GPOS"));
+    }
+
+    [Fact]
+    public void AllOptionalGroupsCanBeSkippedTogether()
+    {
+        const FontTableGroups allGroups =
+            FontTableGroups.AdvancedLayout |
+            FontTableGroups.Variation |
+            FontTableGroups.Color |
+            FontTableGroups.Svg |
+            FontTableGroups.Math |
+            FontTableGroups.Hinting |
+            FontTableGroups.VerticalMetrics;
+        var face = ReadWithOptions(FontFiles.Bytes(FontFiles.RobotoRegular),
+            new FontReadOptions { SkipTableGroups = allGroups });
+
+        Assert.True(face.GlyphCount > 0);
+        Assert.NotEqual((ushort)0, face.GetGlyphIndex('A'));
+        Assert.True(face.GetAdvanceWidthFromGlyphIndex(face.GetGlyphIndex('A')) > 0);
+        Assert.True(face.WasTableSkipped("GSUB"));
+        Assert.True(face.WasTableSkipped("GPOS"));
+        Assert.Null(face.GSUBTable);
+        Assert.Null(face.GPOSTable);
+    }
+
+    [Fact]
+    public void TrimRestoreDoesNotReloadSkippedHintingTables()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.RobotoRegular);
+        Assert.True(FontFiles.Load(bytes).HasPrepProgramBuffer);
+        var face = ReadWithOptions(bytes, new FontReadOptions { SkipTableGroups = FontTableGroups.Hinting });
+        Assert.True(face.WasTableSkipped("prep"));
+        Assert.False(face.HasPrepProgramBuffer);
+
+        var ticket = face.TrimDown();
+        Assert.NotNull(ticket);
+        face.RestoreUp(ticket, new MemoryStream(bytes));
+
+        Assert.False(face.IsTrimmed());
+        Assert.True(face.WasTableSkipped("prep"));
+        Assert.False(face.HasPrepProgramBuffer);
+    }
+
+    [Fact]
+    public void VariableFontRemainsUsableWhenVariationTablesAreSkipped()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.ShantellVariable);
+        Typeface full = FontFiles.Load(bytes);
+        Typeface selective = ReadWithOptions(bytes,
+            new FontReadOptions { SkipTableGroups = FontTableGroups.Variation });
+        var tags = SfntInspector.Parse(bytes).Directory.Select(table => table.Tag).ToHashSet();
+
+        Assert.Contains("fvar", tags);
+        Assert.True(selective.WasTableSkipped("fvar"));
+        Assert.Equal(full.GlyphCount, selective.GlyphCount);
+        for (ushort glyphId = 0; glyphId < full.GlyphCount; glyphId++)
+        {
+            Assert.Equal(full.GetAdvanceWidthFromGlyphIndex(glyphId), selective.GetAdvanceWidthFromGlyphIndex(glyphId));
+            Assert.Equal(full.GetGlyph(glyphId).GlyphPoints?.Length, selective.GetGlyph(glyphId).GlyphPoints?.Length);
+        }
+    }
+
+    [Fact]
+    public void SelectiveLoadingSupportsCollectionMemberOffsets()
+    {
+        byte[] collection = FontFiles.Bytes(FontFiles.RobotoCollection);
+        var reader = new OpenFontReader();
+        var preview = reader.ReadPreview(new MemoryStream(collection));
+        Assert.NotNull(preview);
+        var member = preview.GetMember(0);
+
+        using var stream = new MemoryStream(collection);
+        var face = reader.ReadWithOptions(stream,
+            new FontReadOptions { SkipTableGroups = FontTableGroups.AdvancedLayout },
+            member.ActualStreamOffset);
+
+        Assert.NotNull(face);
+        Assert.True(face.WasTableSkipped("GPOS"));
+        Assert.Null(face.GPOSTable);
+    }
+
+    [Fact]
+    public void ReadOptionsRejectUnknownTableGroupsAndInvalidTableTags()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ReadWithOptions(
+            FontFiles.Bytes(FontFiles.RobotoRegular),
+            new FontReadOptions { SkipTableGroups = (FontTableGroups)(1 << 12) }));
+
+        var face = FontFiles.Load(FontFiles.RobotoRegular);
+        Assert.Throws<ArgumentException>(() => face.WasTableSkipped("bad"));
+        Assert.Throws<ArgumentNullException>(() => face.WasTableSkipped(null!));
+    }
+
+    [Fact]
     public void OriginalBytesAreDetachedFromTypefaceSubsetting()
     {
         var face = FontFiles.Load(FontFiles.RobotoRegular);
@@ -178,5 +377,58 @@ public class SharedTypefaceRegressionTests
         foreach (var table in font.Directory)
             writer.AddTable(table.Tag, table.Tag == tag ? replacement : font.Bytes(table.Tag));
         return writer.Build();
+    }
+
+    private static byte[] AddOrReplaceTable(byte[] source, string tag, byte[] replacement)
+    {
+        var font = SfntInspector.Parse(source);
+        var writer = new TtfWriter(font.SfntVersion);
+        bool found = false;
+        foreach (var table in font.Directory)
+        {
+            if (table.Tag == tag)
+            {
+                writer.AddTable(tag, replacement);
+                found = true;
+            }
+            else
+            {
+                writer.AddTable(table.Tag, font.Bytes(table.Tag));
+            }
+        }
+        if (!found)
+            writer.AddTable(tag, replacement);
+        return writer.Build();
+    }
+
+    private static byte[] BuildSvgTable()
+    {
+        byte[] firstDocument = Encoding.UTF8.GetBytes("<svg>one</svg>");
+        byte[] secondDocument = Encoding.UTF8.GetBytes("<svg>two</svg>");
+        const int documentIndexOffset = 10;
+        const int documentOffset = 26;
+        byte[] table = new byte[documentIndexOffset + documentOffset + firstDocument.Length + secondDocument.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(table.AsSpan(2), documentIndexOffset);
+        BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(documentIndexOffset), 2);
+        WriteSvgEntry(table.AsSpan(documentIndexOffset + 2), 1, documentOffset, firstDocument.Length);
+        WriteSvgEntry(table.AsSpan(documentIndexOffset + 14), 2, documentOffset + firstDocument.Length, secondDocument.Length);
+        firstDocument.CopyTo(table, documentIndexOffset + documentOffset);
+        secondDocument.CopyTo(table, documentIndexOffset + documentOffset + firstDocument.Length);
+        return table;
+    }
+
+    private static void WriteSvgEntry(Span<byte> entry, ushort glyphId, int offset, int length)
+    {
+        BinaryPrimitives.WriteUInt16BigEndian(entry, glyphId);
+        BinaryPrimitives.WriteUInt16BigEndian(entry[2..], glyphId);
+        BinaryPrimitives.WriteUInt32BigEndian(entry[4..], (uint)offset);
+        BinaryPrimitives.WriteUInt32BigEndian(entry[8..], (uint)length);
+    }
+
+    private static Typeface ReadWithOptions(byte[] bytes, FontReadOptions options)
+    {
+        using var stream = new MemoryStream(bytes);
+        return new OpenFontReader().ReadWithOptions(stream, options)
+            ?? throw new InvalidOperationException("The font could not be read.");
     }
 }

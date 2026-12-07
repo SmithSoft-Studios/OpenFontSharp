@@ -152,17 +152,19 @@ namespace OpenFontSharp.Tables.BitmapAndSvgFonts
 
         public bool ReadSvgContent(ushort glyphIndex, System.Text.StringBuilder outputStBuilder)
         {
-            if (_dicSvgEntries == null)
+            Dictionary<ushort, int>? entries = System.Threading.Volatile.Read(ref _dicSvgEntries);
+            if (entries == null)
             {
-                //create index
-                _dicSvgEntries = new Dictionary<ushort, int>();
+                var createdEntries = new Dictionary<ushort, int>();
                 for (int i = 0; i < _entries.Length; ++i)
                 {
-                    _dicSvgEntries.Add(_entries[i].startGlyphID, i);
+                    createdEntries.Add(_entries[i].startGlyphID, i);
                 }
+                System.Threading.Interlocked.CompareExchange(ref _dicSvgEntries, createdEntries, null);
+                entries = System.Threading.Volatile.Read(ref _dicSvgEntries);
             }
 
-            if (_dicSvgEntries.TryGetValue(glyphIndex, out int entryIndex))
+            if (entries!.TryGetValue(glyphIndex, out int entryIndex))
             {
                 SvgDocumentEntry docEntry = _entries[entryIndex];
 

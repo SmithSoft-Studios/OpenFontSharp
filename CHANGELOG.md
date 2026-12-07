@@ -4,13 +4,17 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ## [Unreleased]
 
+### Added
+- Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
+
 ### Fixed
+- SVG glyph-index caches are safely published for concurrent first reads.
 - Concurrent cmap and CFF glyph-name lookup caches are safely published; CFF name lookups continue to work after the first lookup and across trim/restore. Debug TrueType and CFF glyph IDs are assigned atomically.
 - Format-4 cmap glyph-array deltas and bounds, and post format-2 custom name indices, are handled correctly. The complex-shaping warning now includes additional Indic blocks.
 - `GetOriginalFontData()` returns a copy, and unchanged typeface-based subset results cannot expose the retained source array. Callers that previously mutated the returned array must retain and modify their own font bytes instead.
 
 ### Performance
-- GPOS records use compact value storage and the basic shaper reuses its glyph-list adapter. A reproducible three-font profiling harness is available under `tools/OpenFontSharp.Benchmarks`.
+- GPOS records use compact value storage and the basic shaper reuses its glyph-list adapter. A reproducible three-font profiling harness compares full and advanced-layout-skipped reads under `tools/OpenFontSharp.Benchmarks`.
 
 ## [1.4.1]
 

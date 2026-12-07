@@ -23,6 +23,8 @@ namespace OpenFontSharp
         NameEntry? _loadedNameEntry;
         Glyph[]? _loadedGlyphs;
         TableHeader[]? _loadedHeaders;
+        static readonly HashSet<string> s_emptySkippedTableTags = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> _skippedTableTags = s_emptySkippedTableTags;
         HorizontalMetrics _hMetrics
         {
             get => _loadedHMetrics ?? throw new NullReferenceException("Horizontal metrics have not been loaded.");
@@ -64,6 +66,19 @@ namespace OpenFontSharp
         }
 
         internal void SetTableEntryCollection(TableHeader[] headers) => _tblHeaders = headers;
+        internal void SetSkippedTableTags(string[] tags) =>
+            _skippedTableTags = tags.Length == 0 ? s_emptySkippedTableTags : new HashSet<string>(tags, StringComparer.Ordinal);
+
+        /// <summary>Checks whether a table present in the font was intentionally omitted by read options.</summary>
+        /// <param name="tableTag">The four-character OpenType table tag, including trailing spaces.</param>
+        /// <returns>True when the font contained the table and the read options skipped it.</returns>
+        public bool WasTableSkipped(string tableTag)
+        {
+            ArgumentNullException.ThrowIfNull(tableTag);
+            if (tableTag.Length != 4)
+                throw new ArgumentException("A table tag must contain exactly four characters.", nameof(tableTag));
+            return _skippedTableTags.Contains(tableTag);
+        }
 
         internal void SetBasicTypefaceTables(OS2Table os2Table,
              NameEntry? nameEntry,
