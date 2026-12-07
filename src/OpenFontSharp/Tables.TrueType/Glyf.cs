@@ -5,10 +5,21 @@ namespace OpenFontSharp.Tables.TrueType
     class Glyf : TableEntry
     {
         public const string _N = "glyf";
+        const int MaxCompositeDepth = 16;
+        const int MaxExpandedPoints = 4 * 1024 * 1024;
+        const long MaxCompositeWorkBytes = 256L * 1024 * 1024;
         public override string Name => _N;
         //
         Glyph[]? _glyphs;
         readonly GlyphLocations _glyphLocations;
+
+        sealed class CompositeState(int glyphCount)
+        {
+            public readonly bool[] Active = new bool[glyphCount];
+            public readonly int[] Depths = new int[glyphCount];
+            public long CompositePoints;
+            public long WorkBytes;
+        }
 
         //--------------------
         //both ttf and cff
@@ -31,6 +42,7 @@ namespace OpenFontSharp.Tables.TrueType
             int glyphCount = locations.GlyphCount;
             Glyph[] glyphs = new Glyph[glyphCount];
             _glyphs = glyphs;
+            var state = new CompositeState(glyphCount);
 
             List<ushort> compositeGlyphs = new List<ushort>();
 
@@ -83,7 +95,8 @@ namespace OpenFontSharp.Tables.TrueType
                 //{ 
                 //}
 #endif
-                glyphs[glyphIndex] = ReadCompositeGlyph(glyphs, reader, tableOffset, glyphIndex);
+                if (glyphs[glyphIndex] == null)
+                    glyphs[glyphIndex] = ReadCompositeGlyph(glyphs, reader, tableOffset, glyphIndex, state, 1);
 
 
             }
@@ -278,8 +291,21 @@ namespace OpenFontSharp.Tables.TrueType
             UNSCALED_COMPONENT_OFFSET = 1 << 12
         }
 
-        Glyph ReadCompositeGlyph(Glyph[] createdGlyphs, BinaryReader reader, uint tableOffset, ushort compositeGlyphIndex)
+        static void RequireCompositeBytes(BinaryReader reader, long end, int length)
         {
+            if (reader.BaseStream.Position > end - length)
+                throw new InvalidDataException("The composite glyph record is truncated.");
+        }
+
+        Glyph ReadCompositeGlyph(Glyph[] createdGlyphs, BinaryReader reader, uint tableOffset,
+            ushort compositeGlyphIndex, CompositeState state, int depth)
+        {
+            if (depth > MaxCompositeDepth)
+                throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
+            if (state.Active[compositeGlyphIndex])
+                throw new InvalidDataException("Cyclic composite glyph reference.");
+            state.Active[compositeGlyphIndex] = true;
+            long recordEnd = (long)tableOffset + _glyphLocations.Offsets[compositeGlyphIndex + 1];
             //------------------------------------------------------ 
             //https://www.microsoft.com/typography/OTSPEC/glyf.htm
             //Composite Glyph Description
@@ -298,7 +324,7 @@ namespace OpenFontSharp.Tables.TrueType
             //---------
 
             //move to composite glyph position
-            reader.BaseStream.Seek(tableOffset + _glyphLocations.Offsets[compositeGlyphIndex], SeekOrigin.Begin);//reset
+            reader.BaseStream.Seek((long)tableOffset + _glyphLocations.Offsets[compositeGlyphIndex], SeekOrigin.Begin);//reset
             //------------------------
             short contoursCount = reader.ReadInt16(); // ignored
             Bounds bounds = Utils.ReadBounds(reader);
@@ -311,16 +337,43 @@ namespace OpenFontSharp.Tables.TrueType
 #endif
             do
             {
+                RequireCompositeBytes(reader, recordEnd, 4);
                 flags = (CompositeGlyphFlags)reader.ReadUInt16();
                 ushort glyphIndex = reader.ReadUInt16();
+                if (glyphIndex >= createdGlyphs.Length)
+                    throw new InvalidDataException("Composite component glyph index is out of range.");
+                int argumentBytes = HasFlag(flags, CompositeGlyphFlags.ARG_1_AND_2_ARE_WORDS) ? 4 : 2;
+                int transformBytes = HasFlag(flags, CompositeGlyphFlags.WE_HAVE_A_SCALE) ? 2
+                    : HasFlag(flags, CompositeGlyphFlags.WE_HAVE_AN_X_AND_Y_SCALE) ? 4
+                    : HasFlag(flags, CompositeGlyphFlags.WE_HAVE_A_TWO_BY_TWO) ? 8 : 0;
+                RequireCompositeBytes(reader, recordEnd, argumentBytes + transformBytes);
                 if (createdGlyphs[glyphIndex] == null)
                 {
                     // This glyph is not read yet, resolve it first!
                     long storedOffset = reader.BaseStream.Position;
-                    Glyph missingGlyph = ReadCompositeGlyph(createdGlyphs, reader, tableOffset, glyphIndex);
+                    Glyph missingGlyph = ReadCompositeGlyph(createdGlyphs, reader, tableOffset, glyphIndex, state, depth + 1);
                     createdGlyphs[glyphIndex] = missingGlyph;
                     reader.BaseStream.Position = storedOffset;
                 }
+                int componentDepth = state.Depths[glyphIndex] + 1;
+                if (componentDepth > MaxCompositeDepth)
+                    throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
+                state.Depths[compositeGlyphIndex] = Math.Max(state.Depths[compositeGlyphIndex], componentDepth);
+                Glyph component = createdGlyphs[glyphIndex];
+                int points = component.GlyphPoints!.Length;
+                int contours = component.EndPoints!.Length;
+                int previousPoints = finalGlyph?.GlyphPoints!.Length ?? 0;
+                int previousContours = finalGlyph?.EndPoints!.Length ?? 0;
+                if (points > ushort.MaxValue - previousPoints || contours > ushort.MaxValue - previousContours ||
+                    state.CompositePoints + previousPoints + points > MaxExpandedPoints)
+                    throw new InvalidDataException("Composite glyph expansion exceeds the point or contour limit.");
+                // Account for cloning and repeated concatenation before allocating.
+                int pointSize = System.Runtime.CompilerServices.Unsafe.SizeOf<GlyphPointF>();
+                state.WorkBytes += 128L + points * (long)pointSize + contours * 2L + (component.GlyphInstructions?.Length ?? 0);
+                if (finalGlyph != null)
+                    state.WorkBytes += (previousPoints + points) * (long)pointSize + (previousContours + contours) * 2L;
+                if (state.WorkBytes > MaxCompositeWorkBytes)
+                    throw new InvalidDataException("Composite glyph expansion exceeds the font work limit.");
                 Glyph newGlyph = Glyph.TtfOutlineGlyphClone(createdGlyphs[glyphIndex], compositeGlyphIndex);
 
                 int arg1 = 0;//arg1, arg2 may be int8,uint8,int16,uint 16 
@@ -509,7 +562,9 @@ namespace OpenFontSharp.Tables.TrueType
             //
             if (HasFlag(flags, CompositeGlyphFlags.WE_HAVE_INSTRUCTIONS))
             {
+                RequireCompositeBytes(reader, recordEnd, 2);
                 ushort numInstr = reader.ReadUInt16();
+                RequireCompositeBytes(reader, recordEnd, numInstr);
                 byte[] insts = reader.ReadBytes(numInstr);
                 (finalGlyph ?? throw new NullReferenceException(
                     "A composite glyph with instructions must contain at least one component."))
@@ -546,7 +601,10 @@ namespace OpenFontSharp.Tables.TrueType
             //------------------------------------------------------------ 
 
 
-            return finalGlyph ?? _emptyGlyph;
+            Glyph result = finalGlyph ?? _emptyGlyph;
+            state.CompositePoints += result.GlyphPoints!.Length;
+            state.Active[compositeGlyphIndex] = false;
+            return result;
         }
     }
 }
