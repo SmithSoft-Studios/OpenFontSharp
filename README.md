@@ -59,6 +59,8 @@ After loading and publishing a typeface, concurrent glyph and glyph-name lookups
 
 Truncated or malformed font data is reported as `InvalidDataException`. The reader bounds collection and cmap counts before allocation; SVG documents are limited to 64 MiB. Unsupported GSUB operations report `OpenFontNotSupportedException`.
 
+Cyclic or out-of-range TrueType composite references and truncated component records are rejected. Composite nesting and expansion have resource limits; see [compatibility notes](docs/COMPATIBILITY.md#malformed-input-and-parser-limits).
+
 Cmap formats 0, 6, 12 and 14 are checked against their declared subtable and enclosing table lengths. Format 14 is limited to 4,096 selector records and 1,114,112 total default-range and non-default-mapping records per subtable. Malformed or excessive data is rejected with `InvalidDataException`.
 Automated format-14 tests include a small SIL OFL Noto Sans CJK-derived fixture and independent variation-sequence reference values.
 
