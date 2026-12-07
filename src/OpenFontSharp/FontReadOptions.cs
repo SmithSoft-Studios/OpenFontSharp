@@ -22,7 +22,16 @@ public enum FontTableGroups
     VerticalMetrics = 1 << 6
 }
 
-/// <summary>Options for selectively loading optional font tables.</summary>
+/// <summary>Controls how character-to-glyph lookup selects cmap subtables.</summary>
+public enum CharacterMapMode
+{
+    /// <summary>Preserves the historical behavior of consulting multiple encodings.</summary>
+    Legacy = 0,
+    /// <summary>Uses one Unicode subtable and optional Unicode variation sequences.</summary>
+    Unicode = 1
+}
+
+/// <summary>Options for reading a typeface and selectively loading optional font tables.</summary>
 /// <remarks>
 /// Required metadata, character maps, horizontal metrics, and outline data are always loaded.
 /// The default skips no tables. Tables deliberately skipped are reported by
@@ -44,11 +53,22 @@ public sealed class FontReadOptions
     /// <summary>Gets or initializes the optional table groups to omit.</summary>
     public FontTableGroups SkipTableGroups { get; init; }
 
+    /// <summary>Gets or initializes the character-map selection mode; defaults to legacy behavior.</summary>
+    /// <remarks>
+    /// Unicode mode selects one Unicode subtable and throws <see cref="OpenFontNotSupportedException"/>
+    /// if none is present or the preferred subtable format is unsupported.
+    /// </remarks>
+    public CharacterMapMode CharacterMapMode { get; init; }
+
     internal void Validate()
     {
         if ((SkipTableGroups & ~AllGroups) != 0)
         {
             throw new ArgumentOutOfRangeException(nameof(SkipTableGroups), "Unknown optional table group.");
+        }
+        if (CharacterMapMode is not (CharacterMapMode.Legacy or CharacterMapMode.Unicode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(CharacterMapMode), "Unknown character-map mode.");
         }
     }
 }
