@@ -17,6 +17,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - `GetOriginalFontData()` returns a copy, and unchanged typeface-based subset results cannot expose the retained source array. Callers that previously mutated the returned array must retain and modify their own font bytes instead.
 
 ### Performance
+- Reduce source-byte capture allocations for standard memory streams and files up to 64 MiB, retaining existing subsetting and stream ownership behavior.
 - GPOS records use compact value storage and the basic shaper reuses its glyph-list adapter. A reproducible three-font profiling harness compares full and advanced-layout-skipped reads under `tools/OpenFontSharp.Benchmarks`.
 
 ## [1.4.1]

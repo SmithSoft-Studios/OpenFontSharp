@@ -1,0 +1,144 @@
+using System.Reflection;
+using OpenFontSharp.Subsetting;
+using OpenFontSharp.Tests.Subsetting;
+
+namespace OpenFontSharp.Tests;
+
+public class SourceCaptureTests
+{
+    private static readonly Func<Stream, int, byte[]?> Capture = typeof(OpenFontReader)
+        .GetMethod("CaptureOriginalBytes", BindingFlags.NonPublic | BindingFlags.Static)!
+        .CreateDelegate<Func<Stream, int, byte[]?>>();
+    private static readonly Func<Stream, int, byte[]> CaptureFileBytes = typeof(OpenFontReader)
+        .GetMethod("CaptureFileBytes", BindingFlags.NonPublic | BindingFlags.Static)!
+        .CreateDelegate<Func<Stream, int, byte[]>>();
+
+    [Fact]
+    public void MemoryStreamCaptureCopiesVisibleBytesAndRestoresPosition()
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoRegular);
+        byte[] storage = new byte[font.Length + 20];
+        font.CopyTo(storage, 10);
+        using var stream = new MemoryStream(storage, 10, font.Length);
+        stream.Position = 37;
+
+        byte[] captured = Assert.IsType<byte[]>(Capture(stream, 0));
+
+        Assert.Equal(font, captured);
+        Assert.Equal(37, stream.Position);
+        storage[10] ^= 0xff;
+        Assert.Equal(font, captured);
+    }
+
+    [Fact]
+    public void FileStreamCaptureCopiesBytesAndRestoresPosition()
+    {
+        using var stream = File.OpenRead(FontFiles.PathOf(FontFiles.RobotoRegular));
+        stream.Position = 17;
+
+        Assert.Equal(FontFiles.Bytes(FontFiles.RobotoRegular), Capture(stream, 0));
+        Assert.Equal(17, stream.Position);
+    }
+
+    [Fact]
+    public void MemoryStreamCaptureAvoidsAnExtraSourceSizedAllocation()
+    {
+        byte[] bytes = new byte[4 * 1024 * 1024];
+        using var stream = new MemoryStream(bytes);
+        Capture(stream, 0);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        byte[] result = Assert.IsType<byte[]>(Capture(stream, 0));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.Equal(bytes.Length, result.Length);
+        Assert.True(allocated < bytes.Length + 256 * 1024, $"Allocated {allocated} bytes");
+    }
+
+    [Fact]
+    public void FileStreamCaptureAvoidsAnExtraSourceSizedAllocation()
+    {
+        using var stream = File.OpenRead(FontFiles.PathOf(FontFiles.RobotoRegular));
+        Capture(stream, 0);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        byte[] result = Assert.IsType<byte[]>(Capture(stream, 0));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.True(allocated < result.Length + 32 * 1024, $"Allocated {allocated} bytes");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void FileCaptureHandlesLengthChangesAndShortReads(int lengthDelta)
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoRegular);
+        using var stream = new CustomStream(font);
+
+        Assert.Equal(font, CaptureFileBytes(stream, font.Length + lengthDelta));
+    }
+
+    [Fact]
+    public void CustomStreamShortReadsAndCaptureFailuresPreserveExistingBehavior()
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoRegular);
+        using var stream = new CustomStream(font);
+        stream.Position = 19;
+        Assert.Equal(font, Capture(stream, 0));
+        Assert.Equal(19, stream.Position);
+
+        stream.FailLength = true;
+        Assert.Null(Capture(stream, 0));
+        Assert.Equal(19, stream.Position);
+        stream.FailLength = false;
+        stream.FailNextRead = true;
+        Assert.Null(Capture(stream, 0));
+        Assert.Equal(19, stream.Position);
+        stream.Position = 0;
+        var face = new OpenFontReader().Read(stream);
+        Assert.NotNull(face);
+        Assert.Equal(font, face.GetOriginalFontData());
+    }
+
+    [Fact]
+    public void CaptureFailureDoesNotPreventParsingAndReaderClosesStream()
+    {
+        var stream = new CustomStream(FontFiles.Bytes(FontFiles.RobotoRegular)) { FailNextRead = true };
+
+        var face = new OpenFontReader().Read(stream);
+
+        Assert.NotNull(face);
+        Assert.Null(face.GetOriginalFontData());
+        Assert.Throws<NotSupportedException>(() => FontSubsetter.Subset(face, new HashSet<ushort> { 1 }));
+        Assert.False(stream.CanRead);
+    }
+
+    private sealed class CustomStream(byte[] bytes) : Stream
+    {
+        private readonly MemoryStream _inner = new(bytes);
+        public bool FailNextRead { get; set; }
+        public bool FailLength { get; set; }
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => _inner.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => FailLength ? throw new NotSupportedException() : _inner.Length;
+        public override long Position { get => _inner.Position; set => _inner.Position = value; }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (FailNextRead)
+            {
+                FailNextRead = false;
+                throw new IOException("Simulated capture failure.");
+            }
+            return _inner.Read(buffer, offset, Math.Min(count, 97));
+        }
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void Flush() => _inner.Flush();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+}
