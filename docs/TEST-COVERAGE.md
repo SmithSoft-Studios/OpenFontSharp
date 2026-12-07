@@ -52,6 +52,7 @@ bytes are not expected to be byte-identical encodings.
 | GPOS default-off behavior | `RealFontGposShapingTests.Gpos_IsOffByDefault`; real Roboto and Shantell Sans | `SyntheticGposShapingTests.FontWithoutGposAndMalformedLookupOffsetDoNotChangeLegacyShaping` |
 | Script detection | `ShapingTests.ScriptDetector_LatinText_DoesNotRequireComplexShaping`, `ScriptDetector_CyrillicText_DoesNotRequireComplexShaping`, `ScriptDetector_ArabicText_RequiresComplexShaping` | Synthetic text input; complex-script shaping itself is out of scope |
 | Unicode-to-glyph mapping | `SubsetUnicodeCmapTests.RealRobotoSubset_MapsEveryRetainedCodePointToItsOriginalOutline`; real Roboto | Iterates every retained Unicode code point; `SubsetVerifier` compares outlines and advances |
+| Unicode variation sequences (cmap format 14) | `UnicodeCmapSelectionTests.RealFontVariationSequencesMatchIndependentReference` and `RealFontVariationSubtableRejectsTruncatedDeclaredLength`; renamed Noto Sans CJK JP subset (OFL-1.1) | opentype.js 2.0.0 provided glyph IDs for all eight retained default and non-default sequences; fontTools 4.60.2 compared outlines, metrics, mappings and checksums to the source |
 | `ToUnicodeCMapBuilder` | `ToUnicodeCMapBuilderTests` scalar, sequence, supplementary-plane, range/block and validation cases; synthetic CID-to-Unicode mappings | Exact CMap syntax and scalar encoding expectations; no second CMap implementation is invoked |
 | COLR/CPAL | `ColorTableTests`; synthetic COLR v0/v1 and CPAL v0/v1 tables; real Noto Emoji COLR v1 subset (OFL-1.1) | Truncation, invalid offsets/counts/references, ignored recursive paints, version reporting and unsupported versions tested; fontTools 4.60.2 inspected real-font version/base counts/v0 section and manually compared every loaded glyph's coordinates/endpoints/bounds/metrics and every subset glyph's outlines/metrics, cmap and checksums; no v1 rendering |
 | EBLC/CBLC bitmap strikes | `BitmapTableTests`; synthetic EBLC/EBDT and CBLC/CBDT formats | Truncation, malformed ranges/images, unsupported formats/layouts and resource limits tested; no real bitmap-font fixture |
@@ -71,6 +72,6 @@ dotnet test SmithSoftStudios.OpenFontSharp.sln -c Release
 The committed Lato positioning subset is derived from Lato 2.015 (OFL-1.1); the
 Source Han CID subset is derived from Source Han Sans JP Regular at the pinned upstream
 revision (OFL-1.1). Each fixture directory records its source, generation details and
-license. The Noto Emoji COLR v1 subset also includes its pinned source, generation
-command and OFL-1.1 license. The CFF2/`seac`, real COLR v0 and bitmap gaps above are intentional evidence
+license. The Noto Emoji COLR v1 and Noto Sans CJK JP cmap format-14 subsets also include their pinned sources, generation
+commands and OFL-1.1 licenses. The CFF2/`seac`, real COLR v0 and bitmap gaps above are intentional evidence
 limitations, not claims of interoperability with unsupported real fonts.

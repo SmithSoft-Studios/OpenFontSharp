@@ -243,9 +243,14 @@ namespace OpenFontSharp.Tables
             }
         }
 
-        static CharacterMap ReadFormat_0(BinaryReader input)
+        static CharacterMap ReadFormat_0(BinaryReader input, long cmapEnd)
         {
+            long start = input.BaseStream.Position - 2;
+            if (cmapEnd - start < 262)
+                throw new InvalidDataException("The format 0 cmap is truncated.");
             ushort length = input.ReadUInt16();
+            if (length < 262 || length > cmapEnd - start)
+                throw new InvalidDataException("Invalid format 0 cmap length.");
             //Format 0: Byte encoding table
             //This is the Apple standard character to glyph index mapping table.
             //Type  	Name 	        Description
@@ -384,7 +389,7 @@ namespace OpenFontSharp.Tables
             return new CharMapFormat4(startCode, endCode, idDelta, idRangeOffset, glyphIdArray);
         }
 
-        static CharMapFormat6 ReadFormat_6(BinaryReader input)
+        static CharMapFormat6 ReadFormat_6(BinaryReader input, long cmapEnd)
         {
             //Format 6: Trimmed table mapping
             //Type      Name        Description
@@ -400,15 +405,21 @@ namespace OpenFontSharp.Tables
             //The offset of the code(from the first code) within this subrange is used as index to the glyphIdArray, 
             //which provides the glyph index value.
 
+            long start = input.BaseStream.Position - 2;
+            if (cmapEnd - start < 10)
+                throw new InvalidDataException("The format 6 cmap is truncated.");
             ushort length = input.ReadUInt16();
             ushort language = input.ReadUInt16();
             ushort firstCode = input.ReadUInt16();
             ushort entryCount = input.ReadUInt16();
+            if (length < 10 || length > cmapEnd - start ||
+                entryCount > (length - 10) / 2 || (int)firstCode + entryCount > 0x10000)
+                throw new InvalidDataException("The format 6 cmap length or character range is invalid.");
             ushort[] glyphIdArray = Utils.ReadUInt16Array(input, entryCount);
             return new CharMapFormat6(firstCode, glyphIdArray);
         }
 
-        static CharacterMap ReadFormat_12(BinaryReader input)
+        static CharacterMap ReadFormat_12(BinaryReader input, long cmapEnd)
         {
             //TODO: test this again
             // Format 12: Segmented coverage
@@ -446,6 +457,8 @@ namespace OpenFontSharp.Tables
             //The format 4 subtable needs to be in the cmap table to enable backward compatibility needs.
 
             long subtableStart = input.BaseStream.Position - sizeof(ushort);
+            if (cmapEnd - subtableStart < 16)
+                throw new InvalidDataException("The format 12 cmap is truncated.");
             ushort reserved = input.ReadUInt16();
             if (reserved != 0) { throw new InvalidDataException("A format 12 cmap reserved field must be zero."); }
 
@@ -453,7 +466,7 @@ namespace OpenFontSharp.Tables
             uint language = input.ReadUInt32();
             uint numGroups = input.ReadUInt32();
 
-            if (length < 16 || length > input.BaseStream.Length - subtableStart ||
+            if (length < 16 || length > cmapEnd - subtableStart ||
                 numGroups > (length - 16) / 12 || numGroups > 0x110000)
             {
                 throw new InvalidDataException("The format 12 cmap group count or length is out of range.");
@@ -469,6 +482,9 @@ namespace OpenFontSharp.Tables
                 startCharCodes[i] = input.ReadUInt32();
                 endCharCodes[i] = input.ReadUInt32();
                 startGlyphIds[i] = input.ReadUInt32();
+                if (startCharCodes[i] > endCharCodes[i] || endCharCodes[i] > 0x10ffff ||
+                    (i > 0 && startCharCodes[i] <= endCharCodes[i - 1]))
+                    throw new InvalidDataException("The format 12 cmap groups are invalid or unordered.");
             }
             return new CharMapFormat12(startCharCodes, endCharCodes, startGlyphIds);
         }
@@ -481,12 +497,12 @@ namespace OpenFontSharp.Tables
                 default:
                     Utils.WarnUnimplemented("cmap subtable format {0}", format);
                     return new NullCharMap();
-                case 0: return ReadFormat_0(input);
+                case 0: return ReadFormat_0(input, cmapEnd);
                 case 2: return ReadFormat_2(input);
                 case 4: return ReadFormat_4(input, cmapEnd);
-                case 6: return ReadFormat_6(input);
-                case 12: return ReadFormat_12(input);
-                case 14: return CharMapFormat14.Create(input);
+                case 6: return ReadFormat_6(input, cmapEnd);
+                case 12: return ReadFormat_12(input, cmapEnd);
+                case 14: return CharMapFormat14.Create(input, cmapEnd);
             }
         }
 

@@ -5,10 +5,12 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ## [Unreleased]
 
 ### Added
+- A licensed real-font format-14 cmap fixture and independent-reference tests for default and non-default variation sequences.
 - Opt-in `CharacterMapMode.Unicode` selects one Unicode cmap and avoids interpreting Macintosh character codes as Unicode. Existing reads and default options preserve legacy lookup behavior; missing or unsupported preferred Unicode subtables raise `OpenFontNotSupportedException`.
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Bound cmap formats 0, 6, 12 and 14 to their declared tables; reject invalid format-12 ranges and excessive, duplicate or out-of-range format-14 records with `InvalidDataException`. Valid lookup behavior is unchanged.
 - SVG glyph-index caches are safely published for concurrent first reads.
 - Concurrent cmap and CFF glyph-name lookup caches are safely published; CFF name lookups continue to work after the first lookup and across trim/restore. Debug TrueType and CFF glyph IDs are assigned atomically.
 - Format-4 cmap glyph-array deltas and bounds, and post format-2 custom name indices, are handled correctly. The complex-shaping warning now includes additional Indic blocks.

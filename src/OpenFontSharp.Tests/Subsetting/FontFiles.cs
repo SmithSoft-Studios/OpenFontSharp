@@ -15,6 +15,7 @@ internal static class FontFiles
     public const string ShantellMaximumAxesReference = "TTF/Shantell_Sans/fontTools-reference/all-maximums.ttf";
     public const string GreatVibes = "OTF/great-vibes/GreatVibes-Regular.otf";
     public const string CidCff = "OTF/source-han-cid/OpenFontSharp-CID-Reference.otf";
+    public const string Cmap14 = "OTF/noto-cmap14/OpenFontSharp-Cmap14-Reference.otf";
     public const string RobotoCollection = "TTC/Roboto-RegularBold.ttc";
     public const string RobotoWoff = "WOFF/Roboto-Regular.woff";
     public const string GreatVibesWoff = "WOFF/GreatVibes-Regular.woff";

@@ -244,7 +244,7 @@ namespace OpenFontSharp.Tables
         }
 
 
-        public static CharMapFormat14 Create(BinaryReader reader)
+        public static CharMapFormat14 Create(BinaryReader reader, long cmapEnd)
         {
             // 'cmap' Subtable Format 14:
             // Type                 Name                                Description
@@ -276,8 +276,29 @@ namespace OpenFontSharp.Tables
             // Glyph IDs to be used for non-default UVSes are specified in the Non-Default UVS table.
 
             long beginAt = reader.BaseStream.Position - 2; // account for header format entry 
+            if (cmapEnd - beginAt < 10)
+                throw new InvalidDataException("The format 14 cmap is truncated.");
             uint length = reader.ReadUInt32(); // Byte length of this subtable (including the header)
             uint numVarSelectorRecords = reader.ReadUInt32();
+            if (length < 10 || length > cmapEnd - beginAt ||
+                numVarSelectorRecords > (length - 10) / 11 || numVarSelectorRecords > 4096)
+                throw new InvalidDataException("The format 14 cmap length or selector count is invalid.");
+            long endAt = beginAt + length;
+            int totalEntries = 0;
+
+            uint ReadEntryCount(uint offset, int recordSize)
+            {
+                if (offset < 10 + 11 * numVarSelectorRecords ||
+                    offset > length || length - offset < 4)
+                    throw new InvalidDataException("A format 14 cmap offset is out of range.");
+                reader.BaseStream.Seek(beginAt + offset, SeekOrigin.Begin);
+                uint count = reader.ReadUInt32();
+                if (count > (endAt - reader.BaseStream.Position) / recordSize ||
+                    count > 0x110000 - totalEntries)
+                    throw new InvalidDataException("A format 14 cmap record count is out of range.");
+                totalEntries += (int)count;
+                return count;
+            }
 
             var variationSelectors = new Dictionary<int, VariationSelector>();
             int[] varSelectors = new int[numVarSelectorRecords];
@@ -324,8 +345,7 @@ namespace OpenFontSharp.Tables
                     // (‘startUnicodeValue’ + ‘additionalCount’) must be less than the
                     // ‘startUnicodeValue’ of the following range (if any).
 
-                    reader.BaseStream.Seek(beginAt + defaultUVSOffsets[i], SeekOrigin.Begin);
-                    uint numUnicodeValueRanges = reader.ReadUInt32();
+                    uint numUnicodeValueRanges = ReadEntryCount(defaultUVSOffsets[i], 4);
                     for (int n = 0; n < numUnicodeValueRanges; ++n)
                     {
                         int startCode = (int)Utils.ReadUInt24(reader);
@@ -361,17 +381,18 @@ namespace OpenFontSharp.Tables
                     // The UVS Mappings are sorted in increasing order of ‘unicodeValue’. No two
                     // mappings in this table may have the same ‘unicodeValue’ values.
 
-                    reader.BaseStream.Seek(beginAt + nonDefaultUVSOffsets[i], SeekOrigin.Begin);
-                    uint numUVSMappings = reader.ReadUInt32();
+                    uint numUVSMappings = ReadEntryCount(nonDefaultUVSOffsets[i], 5);
                     for (int n = 0; n < numUVSMappings; ++n)
                     {
                         int unicodeValue = (int)Utils.ReadUInt24(reader);
                         ushort glyphID = reader.ReadUInt16();
-                        sel.UVSMappings.Add(unicodeValue, glyphID);
+                        if (!sel.UVSMappings.TryAdd(unicodeValue, glyphID))
+                            throw new InvalidDataException("The format 14 cmap contains duplicate mappings.");
                     }
                 }
 
-                variationSelectors.Add(varSelectors[i], sel);
+                if (!variationSelectors.TryAdd(varSelectors[i], sel))
+                    throw new InvalidDataException("The format 14 cmap contains duplicate selectors.");
             }
 
             return new CharMapFormat14 { _variationSelectors = variationSelectors };
