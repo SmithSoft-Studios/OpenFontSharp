@@ -62,8 +62,13 @@ public static class ScriptDetector
             // Bengali (0980-09FF)
             >= '\u0980' and <= '\u09FF' => true,
 
+            // Other Indic scripts in the main Indic blocks
+            >= '\u0A00' and <= '\u0B7F' => true,
+
             // Tamil (0B80-0BFF)
             >= '\u0B80' and <= '\u0BFF' => true,
+
+            >= '\u0C00' and <= '\u0DFF' => true,
 
             // Thai (0E00-0E7F)
             >= '\u0E00' and <= '\u0E7F' => true,

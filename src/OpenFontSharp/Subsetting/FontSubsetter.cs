@@ -195,7 +195,7 @@ public static class FontSubsetter
     {
         ArgumentNullException.ThrowIfNull(typeface);
 
-        var original = typeface.GetOriginalFontData();
+        var original = typeface._originalFontData;
         if (original is not { Length: > 0 })
         {
             throw new NotSupportedException(
@@ -204,7 +204,10 @@ public static class FontSubsetter
                 "Read the font from a seekable stream or pass the font bytes instead.");
         }
 
-        return Subset(original, usedGlyphIds, includeUnicodeCmap);
+        var result = Subset(original, usedGlyphIds, includeUnicodeCmap);
+        return ReferenceEquals(result.FontData, original)
+            ? result with { FontData = (byte[])original.Clone() }
+            : result;
     }
 
     private static SubsetResult SubsetSfnt(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)

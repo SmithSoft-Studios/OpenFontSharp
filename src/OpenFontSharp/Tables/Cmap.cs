@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 namespace OpenFontSharp.Tables
 {
@@ -88,7 +89,7 @@ namespace OpenFontSharp.Tables
 
         CharacterMap[]? _charMaps;
         List<CharMapFormat14>? _charMap14List;
-        Dictionary<int, ushort> _codepointToGlyphs = new Dictionary<int, ushort>();
+        readonly ConcurrentDictionary<int, ushort> _codepointToGlyphs = new ConcurrentDictionary<int, ushort>();
 
         /// <summary>
         /// Finds the glyph index for a code point, optionally considering a following variation selector.
@@ -161,9 +162,14 @@ namespace OpenFontSharp.Tables
         {
             //https://www.microsoft.com/typography/otspec/cmap.htm
             long beginAt = input.BaseStream.Position;
+            long tableEnd = beginAt + Header.Length;
+            if (Header.Length < 4 || tableEnd > input.BaseStream.Length)
+                throw new InvalidDataException("The cmap table is truncated.");
             //
             ushort version = input.ReadUInt16(); // 0
             ushort tableCount = input.ReadUInt16();
+            if (tableCount > (Header.Length - 4) / 8)
+                throw new InvalidDataException("The cmap encoding records are truncated.");
 
             ushort[] platformIds = new ushort[tableCount];
             ushort[] encodingIds = new ushort[tableCount];
@@ -178,8 +184,10 @@ namespace OpenFontSharp.Tables
             _charMaps = new CharacterMap[tableCount];
             for (int i = 0; i < tableCount; i++)
             {
+                if (offsets[i] > Header.Length || Header.Length - offsets[i] < 2)
+                    throw new InvalidDataException("A cmap subtable offset is out of range.");
                 input.BaseStream.Seek(beginAt + offsets[i], SeekOrigin.Begin);
-                CharacterMap cmap = ReadCharacterMap(input);
+                CharacterMap cmap = ReadCharacterMap(input, tableEnd);
                 cmap.PlatformId = platformIds[i];
                 cmap.EncodingId = encodingIds[i];
                 _charMaps[i] = cmap;
@@ -273,8 +281,10 @@ namespace OpenFontSharp.Tables
             return new NullCharMap();
         }
 
-        static CharMapFormat4 ReadFormat_4(BinaryReader input)
+        static CharMapFormat4 ReadFormat_4(BinaryReader input, long cmapEnd)
         {
+            if (cmapEnd - input.BaseStream.Position < 2)
+                throw new InvalidDataException("The format 4 cmap length is missing.");
             ushort lenOfSubTable = input.ReadUInt16(); //This is the length in bytes of the subtable. ****
             //This is the Microsoft standard character to glyph index mapping table for fonts that support Unicode ranges other than the range [U+D800 - U+DFFF] (defined as Surrogates Area, in Unicode v 3.0) 
             //which is used for UCS-4 characters.
@@ -287,7 +297,9 @@ namespace OpenFontSharp.Tables
             //    A four-word header gives parameters for an optimized search of the segment list;
             //    Four parallel arrays describe the segments (one segment for each contiguous range of codes);
             //    A variable-length array of glyph IDs (unsigned words).
-            long tableStartEndAt = input.BaseStream.Position + lenOfSubTable;
+            long tableStartEndAt = input.BaseStream.Position - 4 + lenOfSubTable;
+            if (lenOfSubTable < 16 || (lenOfSubTable & 1) != 0 || tableStartEndAt > cmapEnd)
+                throw new InvalidDataException("Invalid format 4 cmap length.");
 
             ushort language = input.ReadUInt16();
             //Note on the language field in 'cmap' subtables: 
@@ -302,6 +314,8 @@ namespace OpenFontSharp.Tables
             ushort entrySelector = input.ReadUInt16();//2 * (2**FLOOR(log2(segCount)))
             ushort rangeShift = input.ReadUInt16(); //2 * (2**FLOOR(log2(segCount)))
             int segCount = segCountX2 / 2;
+            if (segCount == 0 || (segCountX2 & 1) != 0 || 16 + 8 * segCount > lenOfSubTable)
+                throw new InvalidDataException("Invalid format 4 cmap segment count.");
             ushort[] endCode = Utils.ReadUInt16Array(input, segCount);//Ending character code for each segment, last = 0xFFFF.            
                                                                       //>To ensure that the search will terminate, the final endCode value must be 0xFFFF.
                                                                       //>This segment need not contain any valid mappings. It can simply map the single character code 0xFFFF to the missing character glyph, glyph 0.
@@ -314,6 +328,18 @@ namespace OpenFontSharp.Tables
             long remainingLen = tableStartEndAt - input.BaseStream.Position;
             int recordNum2 = (int)(remainingLen / 2);
             ushort[] glyphIdArray = Utils.ReadUInt16Array(input, recordNum2);//Glyph index array                          
+            for (int i = 0; i < segCount; i++)
+            {
+                if (startCode[i] > endCode[i] || (i > 0 && startCode[i] <= endCode[i - 1]))
+                    throw new InvalidDataException("Invalid format 4 cmap segments.");
+                if (idRangeOffset[i] != 0)
+                {
+                    int first = idRangeOffset[i] / 2 - segCount + i;
+                    int last = first + endCode[i] - startCode[i];
+                    if ((idRangeOffset[i] & 1) != 0 || first < 0 || last >= glyphIdArray.Length)
+                        throw new InvalidDataException("Invalid format 4 cmap glyph array offset.");
+                }
+            }
             return new CharMapFormat4(startCode, endCode, idDelta, idRangeOffset, glyphIdArray);
         }
 
@@ -406,7 +432,7 @@ namespace OpenFontSharp.Tables
             return new CharMapFormat12(startCharCodes, endCharCodes, startGlyphIds);
         }
 
-        private static CharacterMap ReadCharacterMap(BinaryReader input)
+        private static CharacterMap ReadCharacterMap(BinaryReader input, long cmapEnd)
         {
             ushort format = input.ReadUInt16();
             switch (format)
@@ -416,7 +442,7 @@ namespace OpenFontSharp.Tables
                     return new NullCharMap();
                 case 0: return ReadFormat_0(input);
                 case 2: return ReadFormat_2(input);
-                case 4: return ReadFormat_4(input);
+                case 4: return ReadFormat_4(input, cmapEnd);
                 case 6: return ReadFormat_6(input);
                 case 12: return ReadFormat_12(input);
                 case 14: return CharMapFormat14.Create(input);

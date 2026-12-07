@@ -114,13 +114,14 @@ public static class BasicLatinShaper
             }
         }
 
+        var adapter = new GlyphListAdapter(glyphIds);
         for (int lookupIndex = 0; lookupIndex < gsub.LookupList.Count; lookupIndex++)
         {
             if (!ligatureLookups.Contains(lookupIndex)) continue;
             var lookup = gsub.LookupList[lookupIndex];
             for (int pos = 0; pos < glyphIds.Count - 1; pos++)
             {
-                if (TryApplyLigatureLookup(lookup, glyphIds, pos))
+                if (TryApplyLigatureLookup(lookup, adapter, pos))
                 {
                     pos--; // Re-check at same position after substitution
                 }
@@ -134,7 +135,7 @@ public static class BasicLatinShaper
     /// </summary>
     private static bool TryApplyLigatureLookup(
         Tables.AdvancedLayout.GSUB.LookupTable lookup,
-        List<ushort> glyphIds,
+        GlyphListAdapter adapter,
         int pos)
     {
         foreach (var subTable in lookup.SubTables)
@@ -143,8 +144,7 @@ public static class BasicLatinShaper
             // We use the lookup's own method if available, otherwise manual matching.
             // Since the nested types are private, use the public DoSubstitutionAt
             // via the IGlyphIndexList adapter.
-            var adapter = new GlyphListAdapter(glyphIds);
-            if (subTable.DoSubstitutionAt(adapter, pos, glyphIds.Count - pos))
+            if (subTable.DoSubstitutionAt(adapter, pos, adapter.Count - pos))
             {
                 return true;
             }

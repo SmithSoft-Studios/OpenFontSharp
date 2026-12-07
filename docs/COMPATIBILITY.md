@@ -1,5 +1,19 @@
 # Nullable contracts and compatibility
 
+## Shared typefaces, corrected lookups, and performance
+
+After a typeface is fully loaded and safely published, glyph and glyph-name lookups and `BasicLatinShaper.Shape` can run concurrently on that typeface when no caller mutates it and each operation uses its own outputs. The cmap cache and CFF glyph-name cache are safe for concurrent first use. This is not a general immutability guarantee: synchronize `TrimDown`, `RestoreUp`, `UpdateAllCffGlyphBounds`, changes to public properties, and writes to exposed glyph or table arrays against all other access. Do not share mutable interpreters, streams, or caller-owned output collections without synchronization.
+
+`GetOriginalFontData()` now returns a detached copy; mutating it no longer modifies later typeface-based subsets. An unchanged subset returned from the typeface overload is detached too. This intentionally changes array ownership but not the method signature. Callers that need to edit font bytes should keep their own copy and use the byte-array subset overload. Format-4 glyph-array entries now apply `idDelta` to nonzero IDs, invalid ranges are rejected, and post format-2 custom names use their shared indices. The basic shaper now warns for additional Indic blocks, including Telugu; detection is still not exhaustive and complex shaping is not implemented.
+
+The Release profiling harness can be run from the repository root with `dotnet run --project tools/OpenFontSharp.Benchmarks -c Release`; it uses the bundled Apache-2.0 Roboto and SIL OFL Shantell Sans and Great Vibes fonts. It reports five-batch timing ranges, calling-thread allocations and an approximate post-GC retained-heap delta. It is not a substitute for application-specific profiling.
+
+On Windows/.NET 10.0.15 (Intel Core Ultra 7 270K Plus), the same exploratory Roboto workload before and after the change allocated 2,276,753 versus 2,067,289 bytes per load, and 5,448 versus 1,872 bytes per 88-character GPOS shape. Retained memory per face was approximately 1,533,386 versus 1,323,984 bytes. Timings varied substantially; no general speedup is claimed. Original-byte capture and glyph parsing remain potential costs, and `ReadFlags` remains reserved rather than changing which tables are loaded.
+
+Using the same harness against an isolated baseline, Shantell Sans loading allocated 14,929,561 versus 13,477,576 bytes, shaping allocated 5,488 versus 1,912 bytes, and retained memory was approximately 6,908,425 versus 5,444,577 bytes per face. Great Vibes loading allocated 2,166,993 versus 2,168,177 bytes, shaping allocated 1,672 bytes in both runs, and retained memory was approximately 369,097 versus 370,281 bytes per face. These are individual exploratory measurements, not hard thresholds.
+
+For the format-4 regression, opentype.js 2.0.0 independently read the synthetic Roboto-based fixture's A/B/C mappings as 7/0/1. It also read a 14-glyph Roboto subset: all retained glyph paths and advances, 13 source character mappings, 14 table checksums and the whole-font checksum matched the original or expected values. Existing HarfBuzz reference tests cover GPOS positioning on Roboto, Shantell Sans and Lato. These checks are not exhaustive font interoperability or a guarantee for concurrent mutations.
+
 ## Issue #9: nullable and XML documentation cleanup
 
 The cleanup preserves public CLR member signatures and valid-font behavior. It enables XML documentation generation so the NuGet package includes API descriptions rather than relying only on source comments.

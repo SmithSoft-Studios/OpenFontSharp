@@ -266,8 +266,7 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                         int cov_index = _coverageTable.FindPosition(glyph_index);
                         if (cov_index > -1)
                         {
-                            ValueRecord? vr = _valueRecords[Format == 1 ? 0 : cov_index];
-                            if (vr != null)
+                            if (_valueRecords[Format == 1 ? 0 : cov_index] is { } vr)
                             {
                                 inputGlyphs.AppendGlyphOffset(i, vr.XPlacement, vr.YPlacement);
                                 inputGlyphs.AppendGlyphAdvance(i, vr.XAdvance, 0);
@@ -478,7 +477,7 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                 //#endif
             }
 
-            class Lk2Class2Record
+            readonly struct Lk2Class2Record
             {
                 //A Class2Record consists of two ValueRecords,
                 //one for the first glyph in a class pair (Value1) and one for the second glyph (Value2).

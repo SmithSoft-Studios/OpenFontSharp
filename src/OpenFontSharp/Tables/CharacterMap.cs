@@ -44,7 +44,7 @@ namespace OpenFontSharp.Tables
         public override ushort GetGlyphIndex(int codepoint)
         {
             // This lookup table only supports 16-bit codepoints
-            if (codepoint > ushort.MaxValue)
+            if (codepoint < 0 || codepoint > ushort.MaxValue)
             {
                 return 0;
             }
@@ -89,7 +89,8 @@ namespace OpenFontSharp.Tables
                 // I want to thank Microsoft for this clever pointer trick
                 // TODO: What if the value fetched is inside the _idRangeOffset table?
                 // TODO: e.g. (offset - _idRangeOffset.Length + i < 0)
-                return _glyphIdArray[offset - _idRangeOffset.Length + i];
+                ushort glyph = _glyphIdArray[offset - _idRangeOffset.Length + i];
+                return glyph == 0 ? (ushort)0 : unchecked((ushort)(glyph + _idDelta[i]));
             }
         }
         public override void CollectUnicodeChars(List<uint> unicodes)

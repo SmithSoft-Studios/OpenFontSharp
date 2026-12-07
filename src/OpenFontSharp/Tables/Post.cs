@@ -62,6 +62,8 @@ namespace OpenFontSharp.Tables
 
         protected override void ReadContentFrom(BinaryReader reader)
         {
+            if (Header.Length < 32 || (long)Header.Offset + Header.Length > reader.BaseStream.Length)
+                throw new InvalidDataException("The post table is truncated.");
             //header
             uint version = reader.ReadUInt32(); //16.16
             ItalicAngle = reader.ReadUInt32();
@@ -108,29 +110,36 @@ namespace OpenFontSharp.Tables
                         //If you do not want to associate a PostScript name with a particular glyph, use index number 0 which points to the name .notdef.
 
                         _glyphNames = new Dictionary<ushort, string>();
+                        if (Header.Length < 34)
+                            throw new InvalidDataException("The post glyph count is missing.");
                         ushort numOfGlyphs = reader.ReadUInt16();
+                        long tableEnd = (long)Header.Offset + Header.Length;
+                        if ((long)numOfGlyphs * 2 > tableEnd - reader.BaseStream.Position)
+                            throw new InvalidDataException("Truncated post glyph name indices.");
                         ushort[] glyphNameIndice = Utils.ReadUInt16Array(reader, numOfGlyphs);//***  
                         string[] stdMacGlyphNames = MacPostFormat1.GetStdMacGlyphNames();
-
-                        for (ushort i = 0; i < numOfGlyphs; ++i)
+                        int customCount = 0;
+                        foreach (ushort index in glyphNameIndice)
                         {
-                            ushort glyphNameIndex = glyphNameIndice[i];
-                            if (glyphNameIndex < 258)
-                            {
-                                //If the name index is between 0 and 257, treat the name index as a glyph index in the Macintosh standard order.  
-                                //replace? 
-                                _glyphNames[i] = stdMacGlyphNames[glyphNameIndex];
-                            }
-                            else
-                            {
-                                //If the name index is between 258 and 65535, 
-                                //then subtract 258 and use that to index into the list of Pascal strings at the end of the table. 
-                                //Thus a given font may map some of its glyphs to the standard glyph names, and some to its own names.
-
-                                //258 and 65535, 
-                                int len = reader.ReadByte(); //name len 
-                                _glyphNames.Add(i, System.Text.Encoding.UTF8.GetString(reader.ReadBytes(len), 0, len));
-                            }
+                            if (index >= 258) customCount = Math.Max(customCount, index - 257);
+                        }
+                        string[] customNames = new string[customCount];
+                        for (int i = 0; i < customCount; i++)
+                        {
+                            if (reader.BaseStream.Position >= tableEnd)
+                                throw new InvalidDataException("Truncated post glyph names.");
+                            int len = reader.ReadByte();
+                            if (len > tableEnd - reader.BaseStream.Position)
+                                throw new InvalidDataException("Truncated post glyph name.");
+                            byte[] bytes = reader.ReadBytes(len);
+                            if (bytes.Length != len)
+                                throw new InvalidDataException("Truncated post glyph name.");
+                            customNames[i] = System.Text.Encoding.UTF8.GetString(bytes);
+                        }
+                        for (int i = 0; i < numOfGlyphs; ++i)
+                        {
+                            ushort index = glyphNameIndice[i];
+                            _glyphNames[(ushort)i] = index < 258 ? stdMacGlyphNames[index] : customNames[index - 258];
                         }
 
                     }
@@ -157,7 +166,7 @@ namespace OpenFontSharp.Tables
                 return 0; //not found!
             }
             //
-            Dictionary<string, ushort>? glyphIndices = _glyphIndiceByName;
+            Dictionary<string, ushort>? glyphIndices = System.Threading.Volatile.Read(ref _glyphIndiceByName);
             if (glyphIndices == null)
             {
                 //------
@@ -172,7 +181,7 @@ namespace OpenFontSharp.Tables
                     glyphIndices[kp.Value] = kp.Key;
                     //_glyphIndiceByName.Add(kp.Value, kp.Key);
                 }
-                _glyphIndiceByName = glyphIndices;
+                System.Threading.Volatile.Write(ref _glyphIndiceByName, glyphIndices);
             }
             glyphIndices.TryGetValue(glyphName, out ushort found);
             return found;

@@ -30,7 +30,7 @@ namespace OpenFontSharp
             //create from TTF 
 
 #if DEBUG
-            this.dbugId = s_debugTotalId++;
+            this.dbugId = System.Threading.Interlocked.Increment(ref s_debugTotalId) - 1;
             if (this.dbugId == 444)
             {
 
@@ -274,7 +274,7 @@ namespace OpenFontSharp
         internal Glyph(Cff1GlyphData cff1Glyph, ushort glyphIndex)
         {
 #if DEBUG
-            this.dbugId = s_debugTotalId++;
+            this.dbugId = System.Threading.Interlocked.Increment(ref s_debugTotalId) - 1;
             cff1Glyph.dbugGlyphIndex = glyphIndex;
 #endif
             //create from CFF 
