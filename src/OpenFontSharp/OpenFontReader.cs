@@ -307,9 +307,22 @@ namespace OpenFontSharp
             try
             {
                 stream.Position = 0;
-                using var buffer = new MemoryStream();
-                stream.CopyTo(buffer);
-                byte[] all = buffer.ToArray();
+                byte[] all;
+                if (stream.GetType() == typeof(MemoryStream))
+                {
+                    all = ((MemoryStream)stream).ToArray();
+                }
+                else if (stream.GetType() == typeof(FileStream))
+                {
+                    long length = stream.Length;
+                    all = length <= 64 * 1024 * 1024
+                        ? CaptureFileBytes(stream, (int)length)
+                        : CopyOriginalBytes(stream);
+                }
+                else
+                {
+                    all = CopyOriginalBytes(stream);
+                }
 
                 if (streamStartOffset <= 0)
                     return all;
@@ -327,6 +340,32 @@ namespace OpenFontSharp
             {
                 stream.Position = resumePosition;
             }
+        }
+
+        private static byte[] CaptureFileBytes(Stream stream, int length)
+        {
+            byte[] all = new byte[length];
+            int count = 0;
+            while (count < all.Length)
+            {
+                int read = stream.Read(all, count, all.Length - count);
+                if (read == 0)
+                    break;
+                count += read;
+            }
+            if (count != all.Length || stream.ReadByte() != -1)
+            {
+                stream.Position = 0;
+                return CopyOriginalBytes(stream);
+            }
+            return all;
+        }
+
+        private static byte[] CopyOriginalBytes(Stream stream)
+        {
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
         }
 
         private static byte[] DecodeWoff2(Stream stream)

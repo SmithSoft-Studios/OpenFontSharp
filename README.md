@@ -51,7 +51,7 @@ FontInfo info = FontLoader.FromTypeface(typeface, File.ReadAllBytes("Roboto-Regu
 Console.WriteLine($"Units per em: {info.UnitsPerEm}; ascent: {info.Ascent}");
 ```
 
-The reader closes the supplied stream. Use a new readable, seekable stream for each read. Metrics and bounds are in **font design units**; multiply by `fontSize / UnitsPerEm` to convert to the units of your chosen font size.
+The reader closes the supplied stream. Use a new readable, seekable stream for each read. The reader attempts to retain original bytes for typeface-based subsetting; standard memory streams and files up to 64 MiB use a lower-allocation capture path. Metrics and bounds are in **font design units**; multiply by `fontSize / UnitsPerEm` to convert to the units of your chosen font size.
 
 After loading and publishing a typeface, concurrent glyph and glyph-name lookups and basic shaping may share it when callers use separate outputs and do not mutate the font. Synchronize `TrimDown`, `RestoreUp`, `UpdateAllCffGlyphBounds`, property changes, and mutations of exposed glyph/table arrays against all other access. Stateful interpreters, streams, and caller-supplied output collections should not be shared without synchronization. `GetOriginalFontData()` returns a copy.
 
