@@ -57,13 +57,22 @@ namespace OpenFontSharp.Tables.Others
         // int16    topSideBearing[]    The top sidebearing of the glyph. Signed integer in FUnits.
 
         ushort _numOfLongVerMetrics;
+        readonly ushort _glyphCount;
         AdvanceHeightAndTopSideBearing[]? _advHeightAndTopSideBearings;
-        public VerticalMetrics(ushort numOfLongVerMetrics)
+        public VerticalMetrics(ushort numOfLongVerMetrics, ushort glyphCount = 0)
         {
             _numOfLongVerMetrics = numOfLongVerMetrics;
+            _glyphCount = glyphCount;
         }
         protected override void ReadContentFrom(BinaryReader reader)
         {
+            if (_glyphCount != 0)
+            {
+                int longMetricsLength = _numOfLongVerMetrics * 4;
+                if (TableLength < longMetricsLength || reader.BaseStream.Length - reader.BaseStream.Position < longMetricsLength)
+                    throw new InvalidDataException("The vertical metrics table is truncated.");
+                return;
+            }
             _advHeightAndTopSideBearings = new AdvanceHeightAndTopSideBearing[_numOfLongVerMetrics];
             int m = 0;
             for (int i = _numOfLongVerMetrics - 1; i >= 0; --i)
@@ -73,6 +82,35 @@ namespace OpenFontSharp.Tables.Others
                     reader.ReadInt16()
                     );
             }
+        }
+
+        internal AdvanceHeightAndTopSideBearing GetMetric(ushort glyphIndex, BinaryReader reader)
+        {
+            if (_advHeightAndTopSideBearings == null)
+            {
+                long position = reader.BaseStream.Position;
+                try
+                {
+                    if (_numOfLongVerMetrics == 0 || _numOfLongVerMetrics > _glyphCount)
+                        throw new InvalidDataException("The vertical metric count is out of range.");
+                    int length = _numOfLongVerMetrics * 4 + (_glyphCount - _numOfLongVerMetrics) * 2;
+                    if (TableLength < length || reader.BaseStream.Length - Header.Offset < length)
+                        throw new InvalidDataException("The vertical metrics table is truncated.");
+                    reader.BaseStream.Position = Header.Offset;
+                    var metrics = new AdvanceHeightAndTopSideBearing[_glyphCount];
+                    for (int i = 0; i < _numOfLongVerMetrics; i++)
+                        metrics[i] = new AdvanceHeightAndTopSideBearing(reader.ReadUInt16(), reader.ReadInt16());
+                    ushort lastAdvance = metrics[_numOfLongVerMetrics - 1].advanceHeight;
+                    for (int i = _numOfLongVerMetrics; i < _glyphCount; i++)
+                        metrics[i] = new AdvanceHeightAndTopSideBearing(lastAdvance, reader.ReadInt16());
+                    _advHeightAndTopSideBearings = metrics;
+                }
+                finally
+                {
+                    reader.BaseStream.Position = position;
+                }
+            }
+            return _advHeightAndTopSideBearings[glyphIndex];
         }
 
         public readonly struct AdvanceHeightAndTopSideBearing

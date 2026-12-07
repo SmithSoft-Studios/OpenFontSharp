@@ -530,7 +530,15 @@ namespace OpenFontSharp
             //PART 2: glyphs detail 
             //2.1 True type font
             GlyphLocations? glyphLocations = ticket.HasTtf ? rd.ReadRequired(new GlyphLocations(typeface.MaxProfile.GlyphCount, typeface.Head.WideGlyphLocations)) : null;
-            Glyf? glyf = ticket.HasTtf ? rd.ReadRequired(new Glyf(glyphLocations!)) : null;
+            VerticalMetrics? restoredVerticalMetrics = null;
+            if (ticket.HasTtf && typeface._alignCompositePoints && !typeface.WasTableSkipped(VerticalHeader._N))
+            {
+                VerticalHeader? restoredVerticalHeader = rd.Read(new VerticalHeader());
+                if (restoredVerticalHeader != null && !typeface.WasTableSkipped(VerticalMetrics._N))
+                    restoredVerticalMetrics = rd.Read(new VerticalMetrics(restoredVerticalHeader.NumOfLongVerMetrics, typeface.MaxProfile.GlyphCount));
+            }
+            Glyf? glyf = ticket.HasTtf ? rd.ReadRequired(new Glyf(glyphLocations!, typeface._alignCompositePoints,
+                typeface.CompositeHorizontalMetrics, restoredVerticalMetrics)) : null;
 
             typeface.GaspTable = ticket.GaspTable ? rd.Read(new Gasp()) : null;
 
@@ -671,14 +679,17 @@ namespace OpenFontSharp
             if (maxProfile.GlyphCount == 0)
                 throw new InvalidDataException("maxp.numGlyphs must be greater than zero.");
             HorizontalHeader horizontalHeader = rd.ReadRequired(new HorizontalHeader());
-            HorizontalMetrics? horizontalMetrics = rd.Read(new HorizontalMetrics(horizontalHeader.NumberOfHMetrics, maxProfile.GlyphCount));
+            HorizontalMetrics? horizontalMetrics = rd.Read(new HorizontalMetrics(horizontalHeader.NumberOfHMetrics,
+                maxProfile.GlyphCount, readOptions.AlignCompositePoints));
             VerticalHeader? vhea = null;
+            VerticalMetrics? verticalMetrics = null;
             if ((readOptions.SkipTableGroups & FontTableGroups.VerticalMetrics) == 0)
             {
                 vhea = rd.Read(new VerticalHeader());
                 if (vhea != null)
                 {
-                    VerticalMetrics? vmtx = rd.Read(new VerticalMetrics(vhea.NumOfLongVerMetrics));
+                    verticalMetrics = rd.Read(new VerticalMetrics(vhea.NumOfLongVerMetrics,
+                        readOptions.AlignCompositePoints ? maxProfile.GlyphCount : (ushort)0));
                 }
             }
 
@@ -696,7 +707,8 @@ namespace OpenFontSharp
             //2.1 True type font
 
             GlyphLocations? glyphLocations = rd.Read(new GlyphLocations(maxProfile.GlyphCount, head.WideGlyphLocations));
-            Glyf? glyf = rd.Read(new Glyf(glyphLocations!));
+            Glyf? glyf = rd.Read(new Glyf(glyphLocations!, readOptions.AlignCompositePoints, horizontalMetrics, verticalMetrics));
+            typeface._alignCompositePoints = readOptions.AlignCompositePoints;
             Gasp? gaspTable = (readOptions.SkipTableGroups & FontTableGroups.Hinting) == 0 ? rd.Read(new Gasp()) : null;
             COLR? colr = (readOptions.SkipTableGroups & FontTableGroups.Color) == 0 ? rd.Read(new COLR()) : null;
             CPAL? cpal = (readOptions.SkipTableGroups & FontTableGroups.Color) == 0 ? rd.Read(new CPAL()) : null;

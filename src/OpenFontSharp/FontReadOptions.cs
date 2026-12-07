@@ -60,6 +60,15 @@ public sealed class FontReadOptions
     /// </remarks>
     public CharacterMapMode CharacterMapMode { get; init; }
 
+    /// <summary>Aligns TrueType components by matching a child outline or phantom point to an existing parent outline point.</summary>
+    /// <remarks>
+    /// Defaults to false to preserve historical behavior. Parent phantom-point attachment is not
+    /// supported. Child vertical phantom points require loaded vertical metrics.
+    /// Alignment uses unhinted default-instance outlines; component hinting and variable-instance
+    /// adjustments are not applied. Existing XY-offset handling is unchanged.
+    /// </remarks>
+    public bool AlignCompositePoints { get; init; }
+
     internal void Validate()
     {
         if ((SkipTableGroups & ~AllGroups) != 0)

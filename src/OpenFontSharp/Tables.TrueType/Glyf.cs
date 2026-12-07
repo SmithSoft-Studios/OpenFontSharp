@@ -5,30 +5,30 @@ namespace OpenFontSharp.Tables.TrueType
     class Glyf : TableEntry
     {
         public const string _N = "glyf";
-        const int MaxCompositeDepth = 16;
-        const int MaxExpandedPoints = 4 * 1024 * 1024;
-        const long MaxCompositeWorkBytes = 256L * 1024 * 1024;
         public override string Name => _N;
         //
         Glyph[]? _glyphs;
         readonly GlyphLocations _glyphLocations;
-
-        sealed class CompositeState(int glyphCount)
-        {
-            public readonly bool[] Active = new bool[glyphCount];
-            public readonly int[] Depths = new int[glyphCount];
-            public long CompositePoints;
-            public long WorkBytes;
-        }
+        readonly bool _alignCompositePoints;
+        readonly HorizontalMetrics? _horizontalMetrics;
+        readonly OpenFontSharp.Tables.Others.VerticalMetrics? _verticalMetrics;
 
         //--------------------
         //both ttf and cff
         //we don't share EmptyGlyph between typefaces
         internal readonly Glyph _emptyGlyph = new Glyph(new GlyphPointF[0], new ushort[0], Bounds.Zero, null, 0);
 
-        public Glyf(GlyphLocations glyphLocations)
+        public Glyf(GlyphLocations glyphLocations) : this(glyphLocations, false)
+        {
+        }
+
+        public Glyf(GlyphLocations glyphLocations, bool alignCompositePoints,
+            HorizontalMetrics? horizontalMetrics = null, OpenFontSharp.Tables.Others.VerticalMetrics? verticalMetrics = null)
         {
             _glyphLocations = glyphLocations;
+            _alignCompositePoints = alignCompositePoints;
+            _horizontalMetrics = horizontalMetrics;
+            _verticalMetrics = verticalMetrics;
         }
         public Glyph[] Glyphs
         {
@@ -42,7 +42,8 @@ namespace OpenFontSharp.Tables.TrueType
             int glyphCount = locations.GlyphCount;
             Glyph[] glyphs = new Glyph[glyphCount];
             _glyphs = glyphs;
-            var state = new CompositeState(glyphCount);
+            var resolver = new CompositeGlyphResolver(reader, glyphs, locations, tableOffset, _alignCompositePoints,
+                _emptyGlyph, _horizontalMetrics, _verticalMetrics);
 
             List<ushort> compositeGlyphs = new List<ushort>();
 
@@ -96,7 +97,7 @@ namespace OpenFontSharp.Tables.TrueType
                 //}
 #endif
                 if (glyphs[glyphIndex] == null)
-                    glyphs[glyphIndex] = ReadCompositeGlyph(glyphs, reader, tableOffset, glyphIndex, state, 1);
+                    glyphs[glyphIndex] = resolver.Resolve(glyphIndex);
 
 
             }
@@ -291,320 +292,5 @@ namespace OpenFontSharp.Tables.TrueType
             UNSCALED_COMPONENT_OFFSET = 1 << 12
         }
 
-        static void RequireCompositeBytes(BinaryReader reader, long end, int length)
-        {
-            if (reader.BaseStream.Position > end - length)
-                throw new InvalidDataException("The composite glyph record is truncated.");
-        }
-
-        Glyph ReadCompositeGlyph(Glyph[] createdGlyphs, BinaryReader reader, uint tableOffset,
-            ushort compositeGlyphIndex, CompositeState state, int depth)
-        {
-            if (depth > MaxCompositeDepth)
-                throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
-            if (state.Active[compositeGlyphIndex])
-                throw new InvalidDataException("Cyclic composite glyph reference.");
-            state.Active[compositeGlyphIndex] = true;
-            long recordEnd = (long)tableOffset + _glyphLocations.Offsets[compositeGlyphIndex + 1];
-            //------------------------------------------------------ 
-            //https://www.microsoft.com/typography/OTSPEC/glyf.htm
-            //Composite Glyph Description
-
-            //This is the table information needed for composite glyphs (numberOfContours is -1). 
-            //A composite glyph starts with two USHORT values (“flags” and “glyphIndex,” i.e. the index of the first contour in this composite glyph); 
-            //the data then varies according to “flags”).
-            //Type 	    Name 	    Description
-            //uint16 	flags 	    component flag
-            //uint16 	glyphIndex 	glyph index of component
-            //VARIABLE 	argument1 	x-offset for component or point number; type depends on bits 0 and 1 in component flags
-            //VARIABLE 	argument2 	y-offset for component or point number; type depends on bits 0 and 1 in component flags
-            //---------
-            //note: VARIABLE => may be uint8,int8,uint16 or int16
-            //see more at https://fontforge.github.io/assets/old/Composites/index.html
-            //---------
-
-            //move to composite glyph position
-            reader.BaseStream.Seek((long)tableOffset + _glyphLocations.Offsets[compositeGlyphIndex], SeekOrigin.Begin);//reset
-            //------------------------
-            short contoursCount = reader.ReadInt16(); // ignored
-            Bounds bounds = Utils.ReadBounds(reader);
-
-            Glyph? finalGlyph = null;
-            CompositeGlyphFlags flags;
-
-#if DEBUG
-            int ncount = 0;
-#endif
-            do
-            {
-                RequireCompositeBytes(reader, recordEnd, 4);
-                flags = (CompositeGlyphFlags)reader.ReadUInt16();
-                ushort glyphIndex = reader.ReadUInt16();
-                if (glyphIndex >= createdGlyphs.Length)
-                    throw new InvalidDataException("Composite component glyph index is out of range.");
-                int argumentBytes = HasFlag(flags, CompositeGlyphFlags.ARG_1_AND_2_ARE_WORDS) ? 4 : 2;
-                int transformBytes = HasFlag(flags, CompositeGlyphFlags.WE_HAVE_A_SCALE) ? 2
-                    : HasFlag(flags, CompositeGlyphFlags.WE_HAVE_AN_X_AND_Y_SCALE) ? 4
-                    : HasFlag(flags, CompositeGlyphFlags.WE_HAVE_A_TWO_BY_TWO) ? 8 : 0;
-                RequireCompositeBytes(reader, recordEnd, argumentBytes + transformBytes);
-                if (createdGlyphs[glyphIndex] == null)
-                {
-                    // This glyph is not read yet, resolve it first!
-                    long storedOffset = reader.BaseStream.Position;
-                    Glyph missingGlyph = ReadCompositeGlyph(createdGlyphs, reader, tableOffset, glyphIndex, state, depth + 1);
-                    createdGlyphs[glyphIndex] = missingGlyph;
-                    reader.BaseStream.Position = storedOffset;
-                }
-                int componentDepth = state.Depths[glyphIndex] + 1;
-                if (componentDepth > MaxCompositeDepth)
-                    throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
-                state.Depths[compositeGlyphIndex] = Math.Max(state.Depths[compositeGlyphIndex], componentDepth);
-                Glyph component = createdGlyphs[glyphIndex];
-                int points = component.GlyphPoints!.Length;
-                int contours = component.EndPoints!.Length;
-                int previousPoints = finalGlyph?.GlyphPoints!.Length ?? 0;
-                int previousContours = finalGlyph?.EndPoints!.Length ?? 0;
-                if (points > ushort.MaxValue - previousPoints || contours > ushort.MaxValue - previousContours ||
-                    state.CompositePoints + previousPoints + points > MaxExpandedPoints)
-                    throw new InvalidDataException("Composite glyph expansion exceeds the point or contour limit.");
-                // Account for cloning and repeated concatenation before allocating.
-                int pointSize = System.Runtime.CompilerServices.Unsafe.SizeOf<GlyphPointF>();
-                state.WorkBytes += 128L + points * (long)pointSize + contours * 2L + (component.GlyphInstructions?.Length ?? 0);
-                if (finalGlyph != null)
-                    state.WorkBytes += (previousPoints + points) * (long)pointSize + (previousContours + contours) * 2L;
-                if (state.WorkBytes > MaxCompositeWorkBytes)
-                    throw new InvalidDataException("Composite glyph expansion exceeds the font work limit.");
-                Glyph newGlyph = Glyph.TtfOutlineGlyphClone(createdGlyphs[glyphIndex], compositeGlyphIndex);
-
-                int arg1 = 0;//arg1, arg2 may be int8,uint8,int16,uint 16 
-                int arg2 = 0;//arg1, arg2 may be int8,uint8,int16,uint 16
-
-                if (HasFlag(flags, CompositeGlyphFlags.ARG_1_AND_2_ARE_WORDS))
-                {
-
-                    //0x0002  ARGS_ARE_XY_VALUES Bit 1: If this is set,
-                    //the arguments are **signed xy values**
-                    //otherwise, they are unsigned point numbers.
-                    if (HasFlag(flags, CompositeGlyphFlags.ARGS_ARE_XY_VALUES))
-                    {
-                        //singed
-                        arg1 = reader.ReadInt16();
-                        arg2 = reader.ReadInt16();
-                    }
-                    else
-                    {
-                        //unsigned
-                        arg1 = reader.ReadUInt16();
-                        arg2 = reader.ReadUInt16();
-                    }
-                }
-                else
-                {
-                    //0x0002  ARGS_ARE_XY_VALUES Bit 1: If this is set,
-                    //the arguments are **signed xy values**
-                    //otherwise, they are unsigned point numbers.
-                    if (HasFlag(flags, CompositeGlyphFlags.ARGS_ARE_XY_VALUES))
-                    {
-                        //singed
-                        arg1 = (sbyte)reader.ReadByte();
-                        arg2 = (sbyte)reader.ReadByte();
-                    }
-                    else
-                    {
-                        //unsigned
-                        arg1 = reader.ReadByte();
-                        arg2 = reader.ReadByte();
-                    }
-                }
-
-                //-----------------------------------------
-                float xscale = 1;
-                float scale01 = 0;
-                float scale10 = 0;
-                float yscale = 1;
-
-                bool useMatrix = false;
-                //-----------------------------------------
-                bool hasScale = false;
-                if (HasFlag(flags, CompositeGlyphFlags.WE_HAVE_A_SCALE))
-                {
-                    //If the bit WE_HAVE_A_SCALE is set,
-                    //the scale value is read in 2.14 format-the value can be between -2 to almost +2.
-                    //The glyph will be scaled by this value before grid-fitting. 
-
-                    xscale = yscale = reader.ReadF2Dot14(); /* Format 2.14 */
-                    hasScale = true;
-                }
-                else if (HasFlag(flags, CompositeGlyphFlags.WE_HAVE_AN_X_AND_Y_SCALE))
-                {
-
-                    xscale = reader.ReadF2Dot14(); /* Format 2.14 */
-                    yscale = reader.ReadF2Dot14(); /* Format 2.14 */
-                    hasScale = true;
-                }
-                else if (HasFlag(flags, CompositeGlyphFlags.WE_HAVE_A_TWO_BY_TWO))
-                {
-
-                    //The bit WE_HAVE_A_TWO_BY_TWO allows for linear transformation of the X and Y coordinates by specifying a 2 × 2 matrix.
-                    //This could be used for scaling and 90-degree*** rotations of the glyph components, for example.
-
-                    //2x2 matrix
-
-                    //The purpose of USE_MY_METRICS is to force the lsb and rsb to take on a desired value.
-                    //For example, an i-circumflex (U+00EF) is often composed of the circumflex and a dotless-i. 
-                    //In order to force the composite to have the same metrics as the dotless-i,
-                    //set USE_MY_METRICS for the dotless-i component of the composite. 
-                    //Without this bit, the rsb and lsb would be calculated from the hmtx entry for the composite 
-                    //(or would need to be explicitly set with TrueType instructions).
-
-                    //Note that the behavior of the USE_MY_METRICS operation is undefined for rotated composite components. 
-                    useMatrix = true;
-                    hasScale = true;
-
-                    xscale = reader.ReadF2Dot14(); /* Format 2.14 */
-                    scale01 = reader.ReadF2Dot14(); /* Format 2.14 */
-                    scale10 = reader.ReadF2Dot14();/* Format 2.14 */
-                    yscale = reader.ReadF2Dot14(); /* Format 2.14 */
-
-#if DEBUG
-                    //TODO: review here
-                    if (HasFlag(flags, CompositeGlyphFlags.UNSCALED_COMPONENT_OFFSET))
-                    {
-
-
-                    }
-                    else
-                    {
-
-
-                    }
-                    if (HasFlag(flags, CompositeGlyphFlags.USE_MY_METRICS))
-                    {
-
-                    }
-#endif
-                }
-
-                //Argument1 and argument2 can be either...
-                //   x and y offsets to be added to the glyph(the ARGS_ARE_XY_VALUES flag is set), 
-                //or 
-                //   two point numbers(the ARGS_ARE_XY_VALUES flag is **not** set)
-
-                //When arguments 1 and 2 are an x and a y offset instead of points and the bit ROUND_XY_TO_GRID is set to 1,
-                //the values are rounded to those of the closest grid lines before they are added to the glyph.
-                //X and Y offsets are described in FUnits. 
-
-
-                //--------------------------------------------------------------------
-                if (HasFlag(flags, CompositeGlyphFlags.ARGS_ARE_XY_VALUES))
-                {
-
-                    if (useMatrix)
-                    {
-                        //use this matrix  
-                        Glyph.TtfTransformWith2x2Matrix(newGlyph, xscale, scale01, scale10, yscale);
-                        Glyph.TtfOffsetXY(newGlyph, (short)arg1, (short)arg2);
-                    }
-                    else
-                    {
-                        if (hasScale)
-                        {
-                            if (xscale == 1.0 && yscale == 1.0)
-                            {
-
-                            }
-                            else
-                            {
-                                Glyph.TtfTransformWith2x2Matrix(newGlyph, xscale, 0, 0, yscale);
-                            }
-                            Glyph.TtfOffsetXY(newGlyph, (short)arg1, (short)arg2);
-                        }
-                        else
-                        {
-                            if (HasFlag(flags, CompositeGlyphFlags.ROUND_XY_TO_GRID))
-                            {
-                                //TODO: implement round xy to grid***
-                                //----------------------------
-                            }
-                            //just offset***
-                            Glyph.TtfOffsetXY(newGlyph, (short)arg1, (short)arg2);
-                        }
-                    }
-                }
-                else
-                {
-                    //two point numbers. 
-                    //the first point number indicates the point that is to be matched to the new glyph. 
-                    //The second number indicates the new glyph's “matched” point. 
-                    //Once a glyph is added,its point numbers begin directly after the last glyphs (endpoint of first glyph + 1)
-
-                    //TODO: implement this...
-
-                }
-
-                //
-                if (finalGlyph == null)
-                {
-                    finalGlyph = newGlyph;
-                }
-                else
-                {
-                    //merge 
-                    Glyph.TtfAppendGlyph(finalGlyph, newGlyph);
-                }
-
-
-#if DEBUG
-                ncount++;
-#endif
-
-            } while (HasFlag(flags, CompositeGlyphFlags.MORE_COMPONENTS));
-            //
-            if (HasFlag(flags, CompositeGlyphFlags.WE_HAVE_INSTRUCTIONS))
-            {
-                RequireCompositeBytes(reader, recordEnd, 2);
-                ushort numInstr = reader.ReadUInt16();
-                RequireCompositeBytes(reader, recordEnd, numInstr);
-                byte[] insts = reader.ReadBytes(numInstr);
-                (finalGlyph ?? throw new NullReferenceException(
-                    "A composite glyph with instructions must contain at least one component."))
-                    .GlyphInstructions = insts;
-            }
-            //F2DOT14 	16-bit signed fixed number with the low 14 bits of fraction (2.14).
-            //Transformation Option
-            //
-            //The C pseudo-code fragment below shows how the composite glyph information is stored and parsed; definitions for “flags” bits follow this fragment:
-            //  do {
-            //    USHORT flags;
-            //    USHORT glyphIndex;
-            //    if ( flags & ARG_1_AND_2_ARE_WORDS) {
-            //    (SHORT or FWord) argument1;
-            //    (SHORT or FWord) argument2;
-            //    } else {
-            //        USHORT arg1and2; /* (arg1 << 8) | arg2 */
-            //    }
-            //    if ( flags & WE_HAVE_A_SCALE ) {
-            //        F2Dot14  scale;    /* Format 2.14 */
-            //    } else if ( flags & WE_HAVE_AN_X_AND_Y_SCALE ) {
-            //        F2Dot14  xscale;    /* Format 2.14 */
-            //        F2Dot14  yscale;    /* Format 2.14 */
-            //    } else if ( flags & WE_HAVE_A_TWO_BY_TWO ) {
-            //        F2Dot14  xscale;    /* Format 2.14 */
-            //        F2Dot14  scale01;   /* Format 2.14 */
-            //        F2Dot14  scale10;   /* Format 2.14 */
-            //        F2Dot14  yscale;    /* Format 2.14 */
-            //    }
-            //} while ( flags & MORE_COMPONENTS ) 
-            //if (flags & WE_HAVE_INSTR){
-            //    USHORT numInstr
-            //    BYTE instr[numInstr]
-            //------------------------------------------------------------ 
-
-
-            Glyph result = finalGlyph ?? _emptyGlyph;
-            state.CompositePoints += result.GlyphPoints!.Length;
-            state.Active[compositeGlyphIndex] = false;
-            return result;
-        }
     }
 }
