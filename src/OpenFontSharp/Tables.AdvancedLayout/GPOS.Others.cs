@@ -91,7 +91,7 @@ namespace OpenFontSharp.Tables.AdvancedLayout
         }
 
 
-        class ValueRecord
+        struct ValueRecord
         {
             //ValueRecord (all fields are optional)
             //Value 	Type 	    Description

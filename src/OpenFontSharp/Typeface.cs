@@ -23,6 +23,8 @@ namespace OpenFontSharp
         NameEntry? _loadedNameEntry;
         Glyph[]? _loadedGlyphs;
         TableHeader[]? _loadedHeaders;
+        static readonly HashSet<string> s_emptySkippedTableTags = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> _skippedTableTags = s_emptySkippedTableTags;
         HorizontalMetrics _hMetrics
         {
             get => _loadedHMetrics ?? throw new NullReferenceException("Horizontal metrics have not been loaded.");
@@ -64,6 +66,19 @@ namespace OpenFontSharp
         }
 
         internal void SetTableEntryCollection(TableHeader[] headers) => _tblHeaders = headers;
+        internal void SetSkippedTableTags(string[] tags) =>
+            _skippedTableTags = tags.Length == 0 ? s_emptySkippedTableTags : new HashSet<string>(tags, StringComparer.Ordinal);
+
+        /// <summary>Checks whether a table present in the font was intentionally omitted by read options.</summary>
+        /// <param name="tableTag">The four-character OpenType table tag, including trailing spaces.</param>
+        /// <returns>True when the font contained the table and the read options skipped it.</returns>
+        public bool WasTableSkipped(string tableTag)
+        {
+            ArgumentNullException.ThrowIfNull(tableTag);
+            if (tableTag.Length != 4)
+                throw new ArgumentException("A table tag must contain exactly four characters.", nameof(tableTag));
+            return _skippedTableTags.Contains(tableTag);
+        }
 
         internal void SetBasicTypefaceTables(OS2Table os2Table,
              NameEntry? nameEntry,
@@ -262,27 +277,23 @@ namespace OpenFontSharp
         public Glyph GetGlyphByName(string? glyphName) => GetGlyph(GetGlyphIndexByName(glyphName));
 
         Dictionary<string, ushort>? _cachedGlyphDicByName;
+        readonly object _glyphNamesLock = new object();
 
         void UpdateCff1FontSetNamesCache()
         {
-            if (_cff1FontSet != null && _cachedGlyphDicByName == null)
+            if (_cff1FontSet != null && System.Threading.Volatile.Read(ref _cachedGlyphDicByName) == null)
             {
-                //create cache data
-                _cachedGlyphDicByName = new Dictionary<string, ushort>();
-                for (int i = 1; i < _glyphs.Length; ++i)
+                lock (_glyphNamesLock)
                 {
-                    Glyph glyph = _glyphs[i];
-
-                    if (glyph._cff1GlyphData != null && glyph._cff1GlyphData.Name != null)
+                    if (_cachedGlyphDicByName != null) return;
+                    var names = new Dictionary<string, ushort>();
+                    for (int i = 1; i < _glyphs.Length; ++i)
                     {
-                        _cachedGlyphDicByName.Add(glyph._cff1GlyphData.Name, (ushort)i);
+                        Glyph glyph = _glyphs[i];
+                        if (glyph._cff1GlyphData?.Name is string name)
+                            names[name] = (ushort)i;
                     }
-                    else
-                    {
-#if DEBUG
-                        System.Diagnostics.Debug.WriteLine("Cff unknown glyphname");
-#endif
-                    }
+                    System.Threading.Volatile.Write(ref _cachedGlyphDicByName, names);
                 }
             }
         }
@@ -293,28 +304,14 @@ namespace OpenFontSharp
         {
             if (glyphName == null) return 0;
 
-            if (_cff1FontSet != null && _cachedGlyphDicByName == null)
+            if (_cff1FontSet != null)
             {
-                //we create a dictionary 
-                //create cache data
-                _cachedGlyphDicByName = new Dictionary<string, ushort>();
-                for (int i = 1; i < _glyphs.Length; ++i)
-                {
-                    Glyph glyph = _glyphs[i];
-                    if (glyph._cff1GlyphData?.Name is string name)
-                    {
-                        _cachedGlyphDicByName.Add(name, (ushort)i);
-                    }
-                    else
-                    {
-#if DEBUG
-                        System.Diagnostics.Debug.WriteLine("Cff unknown glyphname");
-#endif
-                    }
-                }
-                return _cachedGlyphDicByName.TryGetValue(glyphName, out ushort glyphIndex) ? glyphIndex : (ushort)0;
+                UpdateCff1FontSetNamesCache();
             }
-            else if (PostTable != null)
+            var cachedNames = System.Threading.Volatile.Read(ref _cachedGlyphDicByName);
+            if (cachedNames != null)
+                return cachedNames.TryGetValue(glyphName, out ushort glyphIndex) ? glyphIndex : (ushort)0;
+            if (PostTable != null)
             {
                 if (PostTable.Version == 2)
                 {
@@ -342,15 +339,16 @@ namespace OpenFontSharp
         /// <remarks>For non-CFF fonts, a loaded post table is required.</remarks>
         public IEnumerable<GlyphNameMap> GetGlyphNameIter()
         {
-            if (_cachedGlyphDicByName == null && _cff1FontSet != null)
+            if (_cff1FontSet != null)
             {
                 UpdateCff1FontSetNamesCache();
             }
 
-            if (_cachedGlyphDicByName != null)
+            var cachedNames = System.Threading.Volatile.Read(ref _cachedGlyphDicByName);
+            if (cachedNames != null)
             {
                 //iter from here
-                foreach (var kv in _cachedGlyphDicByName)
+                foreach (var kv in cachedNames)
                 {
                     yield return new GlyphNameMap(kv.Value, kv.Key);
                 }
@@ -509,10 +507,10 @@ namespace OpenFontSharp
         public bool HasTtfOutline => _hasTtfOutline;
 
         /// <summary>
-        /// Gets the original font file data if it was stored during loading.
+        /// Gets a copy of the original font file data if it was stored during loading.
         /// Returns null if the data was not retained.
         /// </summary>
-        public byte[]? GetOriginalFontData() => _originalFontData;
+        public byte[]? GetOriginalFontData() => _originalFontData is null ? null : (byte[])_originalFontData.Clone();
         internal byte[]? _originalFontData;
 
         internal BASE? BaseTable { get; set; }

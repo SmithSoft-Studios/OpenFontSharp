@@ -1420,7 +1420,7 @@ namespace OpenFontSharp.WebFont
             }
         }
 
-        internal bool Read(Typeface typeface, BinaryReader reader, RestoreTicket? ticket)
+        internal bool Read(Typeface typeface, BinaryReader reader, RestoreTicket? ticket, FontReadOptions? readOptions = null)
         {
             _header = ReadHeader(reader);
             if (_header == null) { return false; }  //=> return here and notify user too.
@@ -1465,7 +1465,7 @@ namespace OpenFontSharp.WebFont
                 {
                     TableEntryCollection tableEntryCollection = CreateTableEntryCollection(woff2TablDirs);
                     OpenFontReader openFontReader = new OpenFontReader();
-                    return openFontReader.ReadTableEntryCollection(typeface, ticket, tableEntryCollection, reader2);
+                    return openFontReader.ReadTableEntryCollection(typeface, ticket, tableEntryCollection, reader2, readOptions);
                 }
             }
         }

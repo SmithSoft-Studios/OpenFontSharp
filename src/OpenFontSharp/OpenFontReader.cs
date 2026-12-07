@@ -14,7 +14,7 @@ using OpenFontSharp.Tables.Variations;
 
 namespace OpenFontSharp
 {
-    /// <summary>Read options. The current reader loads all tables regardless of these flags.</summary>
+    /// <summary>Legacy read flags. These values do not restrict the tables loaded.</summary>
     [Flags]
     public enum ReadFlags
     {
@@ -249,12 +249,32 @@ namespace OpenFontSharp
         /// <summary>Reads one font, optionally at a collection member's stream offset.</summary>
         /// <param name="stream">A readable, seekable stream. The reader closes it when finished.</param>
         /// <param name="streamStartOffset">The member offset obtained from <see cref="ReadPreview"/>, or zero for a standalone font.</param>
-        /// <param name="readFlags">Reserved read options; the current implementation loads all tables.</param>
+        /// <param name="readFlags">Legacy reserved options; use <see cref="ReadWithOptions"/> to skip optional tables.</param>
         /// <returns>The parsed font, or null for a collection without a member offset or when decoding fails.</returns>
         /// <exception cref="InvalidDataException">The font data is truncated, malformed, or missing a required font table.</exception>
         /// <exception cref="OpenFontNotSupportedException">The outline format is not supported.</exception>
         /// <exception cref="NotSupportedException">The WOFF2 font is a collection or no Brotli hook is installed.</exception>
         public Typeface? Read(Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full)
+            => ReadCore(stream, streamStartOffset, readFlags, null);
+
+        /// <summary>Reads a typeface while optionally omitting selected optional table groups.</summary>
+        /// <param name="stream">A readable, seekable stream. The reader closes it when finished.</param>
+        /// <param name="options">The optional table groups to skip; required metadata, mappings, metrics, and outlines are always loaded.</param>
+        /// <param name="streamStartOffset">The member offset obtained from <see cref="ReadPreview"/>, or zero for a standalone font.</param>
+        /// <returns>The parsed font, or null for a collection without a member offset or when decoding fails.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="options"/> contains an unknown table group.</exception>
+        /// <exception cref="InvalidDataException">The font data is truncated, malformed, or missing a required font table.</exception>
+        /// <exception cref="OpenFontNotSupportedException">The outline format is not supported.</exception>
+        /// <exception cref="NotSupportedException">The WOFF2 font is a collection or no Brotli hook is installed.</exception>
+        public Typeface? ReadWithOptions(Stream stream, FontReadOptions options, int streamStartOffset = 0)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            options.Validate();
+            return ReadCore(stream, streamStartOffset, ReadFlags.Full, options);
+        }
+
+        Typeface? ReadCore(Stream stream, int streamStartOffset, ReadFlags readFlags, FontReadOptions? readOptions)
         {
             Typeface typeface = new Typeface();
 
@@ -265,7 +285,7 @@ namespace OpenFontSharp
 
             try
             {
-                if (Read(typeface, null, stream, streamStartOffset, readFlags))
+                if (Read(typeface, null, stream, streamStartOffset, readFlags, readOptions))
                 {
                     typeface._originalFontData = originalData;
                     return typeface;
@@ -317,8 +337,10 @@ namespace OpenFontSharp
             return WebFont.Woff2Converter.ToSfnt(buffer.ToArray());
         }
 
-        internal bool Read(Typeface typeface, RestoreTicket? ticket, Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full)
+        internal bool Read(Typeface typeface, RestoreTicket? ticket, Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full, FontReadOptions? readOptions = null)
         {
+            readOptions ??= FontReadOptions.Default;
+            readOptions.Validate();
 
             if (streamStartOffset > 0)
             {
@@ -342,11 +364,11 @@ namespace OpenFontSharp
                     //check if we enable woff or not
                     WebFont.WoffReader woffReader = new WebFont.WoffReader();
                     input.BaseStream.Position = 0;
-                    return woffReader.Read(typeface, input, ticket);
+                    return woffReader.Read(typeface, input, ticket, readOptions);
                 }
                 else if (KnownFontFiles.IsWoff2(majorVersion, minorVersion))
                 {
-                    return Read(typeface, ticket, new MemoryStream(DecodeWoff2(input.BaseStream)), 0, readFlags);
+                    return Read(typeface, ticket, new MemoryStream(DecodeWoff2(input.BaseStream)), 0, readFlags, readOptions);
                 }
                 //-----------------------------------------------------------------
 
@@ -363,7 +385,7 @@ namespace OpenFontSharp
                 }
                 //------------------------------------------------------------------ 
 
-                return ReadTableEntryCollection(typeface, ticket, tables, input);
+                return ReadTableEntryCollection(typeface, ticket, tables, input, readOptions);
             }
         }
 
@@ -521,10 +543,10 @@ namespace OpenFontSharp
             if (!isPostScriptOutline && !isBitmapFont)
             {
                 //for true-type font outline
-                FpgmTable? fpgmTable = rd.Read(new FpgmTable());
+                FpgmTable? fpgmTable = ticket.FpgmProgramBuffer ? rd.Read(new FpgmTable()) : null;
                 //control values table
-                CvtTable? cvtTable = rd.Read(new CvtTable());
-                PrepTable? propProgramTable = rd.Read(new PrepTable());
+                CvtTable? cvtTable = ticket.ControlValues ? rd.Read(new CvtTable()) : null;
+                PrepTable? propProgramTable = ticket.PrepProgramBuffer ? rd.Read(new PrepTable()) : null;
 
                 typeface.ControlValues = cvtTable?._controlValues;
                 typeface.FpgmProgramBuffer = fpgmTable?._programBuffer;
@@ -549,14 +571,56 @@ namespace OpenFontSharp
             typeface._typefaceTrimMode = TrimMode.Restored;
             return true;
         }
-        internal bool ReadTableEntryCollection(Typeface typeface, RestoreTicket? ticket, TableEntryCollection tables, BinaryReader input)
+        static void RecordSkippedTables(Typeface typeface, TableEntryCollection tables, FontReadOptions options)
+        {
+            if (options.SkipTableGroups == FontTableGroups.None)
+            {
+                typeface.SetSkippedTableTags(Array.Empty<string>());
+                return;
+            }
+
+            var skipped = new System.Collections.Generic.List<string>();
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.AdvancedLayout,
+                GDEF._N, GSUB._N, GPOS._N, BASE._N, JSTF._N);
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.Variation,
+                STAT._N, FVar._N, GVar._N, CVar._N, HVar._N, MVar._N, AVar._N);
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.Color, COLR._N, CPAL._N);
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.Svg, SvgTable._N);
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.Math, MathTable._N);
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.Hinting,
+                Gasp._N, FpgmTable._N, CvtTable._N, PrepTable._N);
+            AddSkippedTableTags(skipped, tables, options, FontTableGroups.VerticalMetrics,
+                VerticalHeader._N, VerticalMetrics._N, VerticalDeviceMetrics._N);
+            typeface.SetSkippedTableTags(skipped.ToArray());
+        }
+
+        static void AddSkippedTableTags(
+            System.Collections.Generic.List<string> skipped,
+            TableEntryCollection tables,
+            FontReadOptions options,
+            FontTableGroups group,
+            params string[] tags)
+        {
+            if ((options.SkipTableGroups & group) == 0)
+                return;
+            foreach (string tag in tags)
+            {
+                if (tables.TryGetTable(tag, out _))
+                    skipped.Add(tag);
+            }
+        }
+
+        internal bool ReadTableEntryCollection(Typeface typeface, RestoreTicket? ticket, TableEntryCollection tables, BinaryReader input, FontReadOptions? readOptions = null)
         {
             if (ticket != null)
             {
                 return ReadTableEntryCollectionOnRestoreMode(typeface, ticket, tables, input);
             }
+            readOptions ??= FontReadOptions.Default;
+            readOptions.Validate();
 
             typeface.SetTableEntryCollection(tables.CloneTableHeaders());
+            RecordSkippedTables(typeface, tables, readOptions);
 
             var rd = new EntriesReaderHelper(tables, input);
             //PART 1: basic information
@@ -569,17 +633,22 @@ namespace OpenFontSharp
                 throw new InvalidDataException("maxp.numGlyphs must be greater than zero.");
             HorizontalHeader horizontalHeader = rd.ReadRequired(new HorizontalHeader());
             HorizontalMetrics? horizontalMetrics = rd.Read(new HorizontalMetrics(horizontalHeader.NumberOfHMetrics, maxProfile.GlyphCount));
-            VerticalHeader? vhea = rd.Read(new VerticalHeader());
-            if (vhea != null)
+            VerticalHeader? vhea = null;
+            if ((readOptions.SkipTableGroups & FontTableGroups.VerticalMetrics) == 0)
             {
-                VerticalMetrics? vmtx = rd.Read(new VerticalMetrics(vhea.NumOfLongVerMetrics));
+                vhea = rd.Read(new VerticalHeader());
+                if (vhea != null)
+                {
+                    VerticalMetrics? vmtx = rd.Read(new VerticalMetrics(vhea.NumOfLongVerMetrics));
+                }
             }
 
             OS2FsSelection os2Select = new OS2FsSelection(os2Table.fsSelection);
             typeface._useTypographicMertic = os2Select.USE_TYPO_METRICS;
 
             Cmap cmaps = rd.ReadRequired(new Cmap());
-            VerticalDeviceMetrics? vdmx = rd.Read(new VerticalDeviceMetrics());
+            if ((readOptions.SkipTableGroups & FontTableGroups.VerticalMetrics) == 0)
+                _ = rd.Read(new VerticalDeviceMetrics());
             Kern? kern = rd.Read(new Kern());
             //------------------------------------
             //PART 2: glyphs detail 
@@ -587,37 +656,47 @@ namespace OpenFontSharp
 
             GlyphLocations? glyphLocations = rd.Read(new GlyphLocations(maxProfile.GlyphCount, head.WideGlyphLocations));
             Glyf? glyf = rd.Read(new Glyf(glyphLocations!));
-            Gasp? gaspTable = rd.Read(new Gasp());
-            COLR? colr = rd.Read(new COLR());
-            CPAL? cpal = rd.Read(new CPAL());
+            Gasp? gaspTable = (readOptions.SkipTableGroups & FontTableGroups.Hinting) == 0 ? rd.Read(new Gasp()) : null;
+            COLR? colr = (readOptions.SkipTableGroups & FontTableGroups.Color) == 0 ? rd.Read(new COLR()) : null;
+            CPAL? cpal = (readOptions.SkipTableGroups & FontTableGroups.Color) == 0 ? rd.Read(new CPAL()) : null;
 
             //2.2 Cff font
             PostTable? postTable = rd.Read(new PostTable());
             CFFTable? cff = rd.Read(new CFFTable()) ?? rd.Read(new CFF2Table());
 
             //additional math table (if available)
-            MathTable? mathtable = rd.Read(new MathTable());
+            MathTable? mathtable = (readOptions.SkipTableGroups & FontTableGroups.Math) == 0 ? rd.Read(new MathTable()) : null;
             //------------------------------------
 
             //PART 3: advanced typography             
-            GDEF? gdef = rd.Read(new GDEF());
-            GSUB? gsub = rd.Read(new GSUB());
-            GPOS? gpos = rd.Read(new GPOS());
-            BASE? baseTable = rd.Read(new BASE());
-            JSTF? jstf = rd.Read(new JSTF());
-
-            STAT? stat = rd.Read(new STAT());
-            if (stat != null)
+            GDEF? gdef = null;
+            GSUB? gsub = null;
+            GPOS? gpos = null;
+            BASE? baseTable = null;
+            if ((readOptions.SkipTableGroups & FontTableGroups.AdvancedLayout) == 0)
             {
-                //variable font
-                FVar? fvar = rd.Read(new FVar());
-                if (fvar != null)
+                gdef = rd.Read(new GDEF());
+                gsub = rd.Read(new GSUB());
+                gpos = rd.Read(new GPOS());
+                baseTable = rd.Read(new BASE());
+                _ = rd.Read(new JSTF());
+            }
+
+            if ((readOptions.SkipTableGroups & FontTableGroups.Variation) == 0)
+            {
+                STAT? stat = rd.Read(new STAT());
+                if (stat != null)
                 {
-                    GVar? gvar = rd.Read(new GVar());
-                    CVar? cvar = rd.Read(new CVar());
-                    HVar? hvar = rd.Read(new HVar());
-                    MVar? mvar = rd.Read(new MVar());
-                    AVar? avar = rd.Read(new AVar());
+                    //variable font
+                    FVar? fvar = rd.Read(new FVar());
+                    if (fvar != null)
+                    {
+                        _ = rd.Read(new GVar());
+                        _ = rd.Read(new CVar());
+                        _ = rd.Read(new HVar());
+                        _ = rd.Read(new MVar());
+                        _ = rd.Read(new AVar());
+                    }
                 }
             }
 
@@ -680,14 +759,17 @@ namespace OpenFontSharp
             if (!isPostScriptOutline && !isBitmapFont)
             {
                 //for true-type font outline
-                FpgmTable? fpgmTable = rd.Read(new FpgmTable());
-                //control values table
-                CvtTable? cvtTable = rd.Read(new CvtTable());
-                PrepTable? propProgramTable = rd.Read(new PrepTable());
+                if ((readOptions.SkipTableGroups & FontTableGroups.Hinting) == 0)
+                {
+                    FpgmTable? fpgmTable = rd.Read(new FpgmTable());
+                    //control values table
+                    CvtTable? cvtTable = rd.Read(new CvtTable());
+                    PrepTable? propProgramTable = rd.Read(new PrepTable());
 
-                typeface.ControlValues = cvtTable?._controlValues;
-                typeface.FpgmProgramBuffer = fpgmTable?._programBuffer;
-                typeface.PrepProgramBuffer = propProgramTable?._programBuffer;
+                    typeface.ControlValues = cvtTable?._controlValues;
+                    typeface.FpgmProgramBuffer = fpgmTable?._programBuffer;
+                    typeface.PrepProgramBuffer = propProgramTable?._programBuffer;
+                }
             }
 
             //-------------------------
@@ -700,7 +782,7 @@ namespace OpenFontSharp
                 cpal);
             //------------
 
-            typeface.SetSvgTable(rd.Read(new SvgTable()));
+            typeface.SetSvgTable((readOptions.SkipTableGroups & FontTableGroups.Svg) == 0 ? rd.Read(new SvgTable()) : null);
             typeface.PostTable = postTable;
 
             if (mathtable != null)
