@@ -134,7 +134,7 @@ public class CompositeGlyphSafetyTests
         return Font(glyphs.ToArray());
     }
 
-    private static byte[] SimpleGlyph(int points = 1)
+    internal static byte[] SimpleGlyph(int points = 1)
     {
         using var data = new MemoryStream();
         data.Write([0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -166,7 +166,7 @@ public class CompositeGlyphSafetyTests
         return data;
     }
 
-    private static byte[] Font(params byte[][] glyphs)
+    internal static byte[] Font(params byte[][] glyphs)
     {
         var writer = new TtfWriter();
         byte[] head = new byte[54], maxp = new byte[32], hhea = new byte[36];

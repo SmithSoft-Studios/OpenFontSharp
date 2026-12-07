@@ -51,6 +51,7 @@ namespace OpenFontSharp
         //-----------------------------------------
 
         internal GlyphPointF Offset(short dx, short dy) { return new GlyphPointF(new Vector2(P.X + dx, P.Y + dy), onCurve); }
+        internal GlyphPointF Offset(float dx, float dy) { return new GlyphPointF(new Vector2(P.X + dx, P.Y + dy), onCurve); }
 
         internal void ApplyScale(float scale)
         {

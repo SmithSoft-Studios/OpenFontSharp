@@ -20,6 +20,7 @@ namespace OpenFontSharp
 
         //TODO: implement vertical metrics
         HorizontalMetrics? _loadedHMetrics;
+        internal HorizontalMetrics? CompositeHorizontalMetrics => _loadedHMetrics;
         NameEntry? _loadedNameEntry;
         Glyph[]? _loadedGlyphs;
         TableHeader[]? _loadedHeaders;

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using OpenFontSharp.Tables.CFF;
 
 namespace OpenFontSharp.Subsetting;
@@ -92,6 +93,9 @@ public static class FontSubsetter
     /// <exception cref="InvalidDataException">The selected source Unicode cmap or WOFF2 input is malformed.</exception>
     /// <exception cref="NotSupportedException">The input cannot be subset, the selected Unicode cmap format is unsupported, or its BMP mappings exceed the format 4 length limit.</exception>
     public static SubsetResult Subset(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
+        => Subset(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics: false);
+
+    private static SubsetResult Subset(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap, bool preserveVerticalMetrics)
     {
         ArgumentNullException.ThrowIfNull(fontData);
         ArgumentNullException.ThrowIfNull(usedGlyphIds);
@@ -100,7 +104,7 @@ public static class FontSubsetter
         {
             case FontContainerFormat.TrueType:
             case FontContainerFormat.OpenTypeCff:
-                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap);
+                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
 
             case FontContainerFormat.Woff:
                 byte[] sfnt;
@@ -112,7 +116,7 @@ public static class FontSubsetter
                 {
                     throw new NotSupportedException("The WOFF font could not be decoded, so it cannot be subset.", ex);
                 }
-                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap);
+                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
 
             case FontContainerFormat.Collection:
                 throw new NotSupportedException(
@@ -120,7 +124,7 @@ public static class FontSubsetter
                     "FontSubsetter.Subset(fontData, fontIndex, usedGlyphIds).");
 
             case FontContainerFormat.Woff2:
-                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap);
+                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
 
             default:
                 throw new NotSupportedException(
@@ -204,13 +208,14 @@ public static class FontSubsetter
                 "Read the font from a seekable stream or pass the font bytes instead.");
         }
 
-        var result = Subset(original, usedGlyphIds, includeUnicodeCmap);
+        var result = Subset(original, usedGlyphIds, includeUnicodeCmap,
+            typeface._alignCompositePoints && !typeface.WasTableSkipped("vmtx"));
         return ReferenceEquals(result.FontData, original)
             ? result with { FontData = (byte[])original.Clone() }
             : result;
     }
 
-    private static SubsetResult SubsetSfnt(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
+    private static SubsetResult SubsetSfnt(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap, bool preserveVerticalMetrics)
     {
         var tables = RawTtfTables.TryRead(fontData);
         if (tables is null)
@@ -223,7 +228,7 @@ public static class FontSubsetter
 
         return tables.IsCff
             ? SubsetCff(tables, usedGlyphIds, includeUnicodeCmap)
-            : SubsetTrueType(tables, usedGlyphIds, includeUnicodeCmap);
+            : SubsetTrueType(tables, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
     }
 
     private static SubsetResult SubsetCff(RawTtfTables tables, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
@@ -262,7 +267,7 @@ public static class FontSubsetter
         return Finish(writer, tables, expanded, glyphIdMap, includeUnicodeCmap);
     }
 
-    private static SubsetResult SubsetTrueType(RawTtfTables tables, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
+    private static SubsetResult SubsetTrueType(RawTtfTables tables, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap, bool preserveVerticalMetrics)
     {
         var retained = GlyfSubsetBuilder.CollectGlyphs(tables, usedGlyphIds);
         if (retained.Count >= tables.NumGlyphs)
@@ -275,6 +280,12 @@ public static class FontSubsetter
         writer.AddTable("head", BuildHead(tables, longLoca: true));
         writer.AddTable("glyf", glyf);
         writer.AddTable("loca", loca);
+        if (preserveVerticalMetrics && tables.Has("vhea") && tables.Has("vmtx"))
+        {
+            var (vhea, vmtx) = BuildVerticalMetrics(tables, retained);
+            writer.AddTable("vhea", vhea);
+            writer.AddTable("vmtx", vmtx);
+        }
 
         // Hinting is glyph-independent and survives subsetting unchanged.
         CopyIfPresent(writer, tables, "cvt ");
@@ -401,6 +412,50 @@ public static class FontSubsetter
         maxp[4] = (byte)(retainedCount >> 8);
         maxp[5] = (byte)(retainedCount & 0xFF);
         return maxp;
+    }
+
+    private static (byte[] Header, byte[] Metrics) BuildVerticalMetrics(RawTtfTables tables, IReadOnlyList<ushort> retained)
+    {
+        byte[] header = tables.TableBytes("vhea");
+        byte[] source = tables.TableBytes("vmtx");
+        if (header.Length < 36)
+            throw new InvalidDataException("The vertical header is truncated.");
+        int count = RawTtfTables.ReadU16(header, 34);
+        if (count == 0 || count > tables.NumGlyphs)
+            throw new InvalidDataException("The vertical metric count is out of range.");
+        if (source.Length < count * 4 + (tables.NumGlyphs - count) * 2)
+            throw new InvalidDataException("The vertical metrics table is truncated.");
+        byte[] metrics = new byte[retained.Count * 4];
+        int maxAdvance = 0, minTop = int.MaxValue, minBottom = int.MaxValue, maxExtent = int.MinValue;
+        for (int i = 0; i < retained.Count; i++)
+        {
+            int glyphId = retained[i];
+            int advanceOffset = Math.Min(glyphId, count - 1) * 4;
+            int bearingOffset = glyphId < count ? glyphId * 4 + 2 : count * 4 + (glyphId - count) * 2;
+            ushort advance = RawTtfTables.ReadU16(source, advanceOffset);
+            short top = RawTtfTables.ReadI16(source, bearingOffset);
+            BinaryPrimitives.WriteUInt16BigEndian(metrics.AsSpan(i * 4), advance);
+            BinaryPrimitives.WriteInt16BigEndian(metrics.AsSpan(i * 4 + 2), top);
+            ReadOnlySpan<byte> glyph = tables.GlyphRecord((ushort)glyphId);
+            if (!glyph.IsEmpty && glyph.Length < 10)
+                throw new InvalidDataException("The glyph record is truncated.");
+            int height = glyph.IsEmpty ? 0
+                : BinaryPrimitives.ReadInt16BigEndian(glyph[8..])
+                    - BinaryPrimitives.ReadInt16BigEndian(glyph[4..]);
+            maxAdvance = Math.Max(maxAdvance, advance);
+            minTop = Math.Min(minTop, top);
+            minBottom = Math.Min(minBottom, advance - top - height);
+            maxExtent = Math.Max(maxExtent, top + height);
+        }
+        if (minBottom < short.MinValue || minBottom > short.MaxValue ||
+            maxExtent < short.MinValue || maxExtent > short.MaxValue)
+            throw new InvalidDataException("Subset vertical metric bounds are out of range.");
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(10), (ushort)maxAdvance);
+        BinaryPrimitives.WriteInt16BigEndian(header.AsSpan(12), (short)minTop);
+        BinaryPrimitives.WriteInt16BigEndian(header.AsSpan(14), (short)minBottom);
+        BinaryPrimitives.WriteInt16BigEndian(header.AsSpan(16), (short)maxExtent);
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(34), (ushort)retained.Count);
+        return (header, metrics);
     }
 
     /// <summary>

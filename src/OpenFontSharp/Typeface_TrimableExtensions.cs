@@ -94,6 +94,7 @@ public static partial class TypefaceExtensions
 partial class Typeface
 {
   internal TrimMode _typefaceTrimMode;
+  internal bool _alignCompositePoints;
 
 
   internal RestoreTicket? TrimDownAndRemoveGlyphBuildingDetail()
