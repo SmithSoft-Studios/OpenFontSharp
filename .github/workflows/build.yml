@@ -23,3 +23,29 @@ jobs:
       - run: dotnet build SmithSoftStudios.OpenFontSharp.sln --no-restore -c Release
       - run: dotnet test SmithSoftStudios.OpenFontSharp.sln -c Debug
       - run: dotnet test SmithSoftStudios.OpenFontSharp.sln --no-build -c Release
+
+  font-smoke:
+    name: Font input smoke (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: docker pull mcr.microsoft.com/dotnet/runtime:10.0
+      - name: Build smoke harness
+        run: |
+          dotnet build tools/OpenFontSharp.FuzzSmoke/OpenFontSharp.FuzzSmoke.csproj -c Debug
+          dotnet build tools/OpenFontSharp.FuzzSmoke/OpenFontSharp.FuzzSmoke.csproj -c Release
+      - name: Run isolation controls and smoke campaign
+        shell: bash
+        run: |
+          set -euo pipefail
+          fonts="$GITHUB_WORKSPACE/src/OpenFontSharp.Tests/Resources/Fonts"
+          for config in Debug Release; do
+            dotnet run --project tools/OpenFontSharp.FuzzSmoke -c "$config" --no-build -- --self-test "$fonts"
+            dotnet run --project tools/OpenFontSharp.FuzzSmoke -c "$config" --no-build -- "$fonts"
+          done

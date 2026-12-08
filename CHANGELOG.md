@@ -5,6 +5,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ## [Unreleased]
 
 ### Added
+- Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.
 - An optional Docker-isolated deterministic font-input smoke harness for reader, subsetting, WOFF/WOFF2 and variable-instance paths; it is not coverage-guided fuzzing.
 - Opt-in `FontReadOptions.AlignCompositePoints` aligns TrueType components using child outline or phantom points; default reads retain their prior behavior. Parent phantom references remain unsupported; child vertical phantoms require loaded vertical metrics.
 - Reduced TrueType subsets produced from a typeface read with composite alignment preserve and remap loaded vertical metrics. Raw-byte and default typeface subsetting retain their previous behavior.
