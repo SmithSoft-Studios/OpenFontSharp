@@ -69,7 +69,8 @@ namespace OpenFontSharp.Tables.TrueType
                     if (contoursCount >= 0)
                     {
                         Bounds bounds = Utils.ReadBounds(reader);
-                        glyphs[i] = ReadSimpleGlyph(reader, contoursCount, bounds, (ushort)i, length);
+                        glyphs[i] = ReadSimpleGlyph(reader, contoursCount, bounds, (ushort)i, length,
+                            (long)tableOffset + locations.Offsets[i + 1]);
                     }
                     else
                     {
@@ -111,9 +112,16 @@ namespace OpenFontSharp.Tables.TrueType
         {
             return (target & test) == test;
         }
-        static SimpleGlyphFlag[] ReadFlags(BinaryReader input, int flagCount)
+        static void RequireSimpleBytes(BinaryReader reader, long end, int length)
+        {
+            if (reader.BaseStream.Position > end - length)
+                throw new InvalidDataException("The simple glyph record is truncated.");
+        }
+
+        static SimpleGlyphFlag[] ReadFlags(BinaryReader input, int flagCount, long end, out int coordinateBytes)
         {
             var result = new SimpleGlyphFlag[flagCount];
+            coordinateBytes = 0;
             int i = 0;
             int repeatCount = 0;
             var flag = (SimpleGlyphFlag)0;
@@ -125,13 +133,21 @@ namespace OpenFontSharp.Tables.TrueType
                 }
                 else
                 {
+                    RequireSimpleBytes(input, end, 1);
                     flag = (SimpleGlyphFlag)input.ReadByte();
                     if (HasFlag(flag, SimpleGlyphFlag.Repeat))
                     {
+                        RequireSimpleBytes(input, end, 1);
                         repeatCount = input.ReadByte();
+                        if (repeatCount > flagCount - i - 1)
+                            throw new InvalidDataException("Simple glyph flag repeat exceeds the point count.");
                     }
                 }
                 result[i++] = flag;
+                coordinateBytes += HasFlag(flag, SimpleGlyphFlag.XByte) ? 1 :
+                    HasFlag(flag, SimpleGlyphFlag.XSignOrSame) ? 0 : 2;
+                coordinateBytes += HasFlag(flag, SimpleGlyphFlag.YByte) ? 1 :
+                    HasFlag(flag, SimpleGlyphFlag.YSignOrSame) ? 0 : 2;
             }
             return result;
         }
@@ -206,7 +222,7 @@ namespace OpenFontSharp.Tables.TrueType
             YSignOrSame = 1 << 5
         }
 
-        static Glyph ReadSimpleGlyph(BinaryReader reader, int contourCount, Bounds bounds, ushort index, uint length)
+        static Glyph ReadSimpleGlyph(BinaryReader reader, int contourCount, Bounds bounds, ushort index, uint length, long end)
         {
             //https://docs.microsoft.com/en-us/typography/opentype/spec/glyf
             //Simple Glyph Description
@@ -235,14 +251,22 @@ namespace OpenFontSharp.Tables.TrueType
                 return new Glyph([], [], bounds, glyphInstructions, index);
             }
 
+            RequireSimpleBytes(reader, end, contourCount * 2 + 2);
             ushort[] endPoints = Utils.ReadUInt16Array(reader, contourCount);
+            for (int i = 1; i < endPoints.Length; i++)
+                if (endPoints[i] <= endPoints[i - 1])
+                    throw new InvalidDataException("Simple glyph contour endpoints are not strictly increasing.");
             //-------------------------------------------------------
             ushort instructionLen = reader.ReadUInt16();
+            RequireSimpleBytes(reader, end, instructionLen);
             byte[] instructions = reader.ReadBytes(instructionLen);
+            if (instructions.Length != instructionLen)
+                throw new InvalidDataException("The simple glyph instructions are truncated.");
             //-------------------------------------------------------
             // TODO: should this take the max points rather?
             int pointCount = endPoints[contourCount - 1] + 1; // TODO: count can be zero?
-            SimpleGlyphFlag[] flags = ReadFlags(reader, pointCount);
+            SimpleGlyphFlag[] flags = ReadFlags(reader, pointCount, end, out int coordinateBytes);
+            RequireSimpleBytes(reader, end, coordinateBytes);
             GlyphPointF[] glyphPoints = new GlyphPointF[pointCount];
             for (int i = pointCount - 1; i >= 0; --i)
             {

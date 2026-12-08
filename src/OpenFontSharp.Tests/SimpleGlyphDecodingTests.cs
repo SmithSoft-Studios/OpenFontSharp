@@ -41,6 +41,96 @@ public class SimpleGlyphDecodingTests
         Assert.Throws<InvalidDataException>(() => FontFiles.Load(truncated));
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
+    [InlineData(18)]
+    [InlineData(19)]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(22)]
+    [InlineData(23)]
+    [InlineData(24)]
+    [InlineData(25)]
+    [InlineData(26)]
+    [InlineData(27)]
+    [InlineData(28)]
+    public void TruncatedSimpleGlyphCannotConsumeFollowingRecord(int length)
+    {
+        byte[] font = CompositeGlyphSafetyTests.Font(EncodedGlyph()[..length], CompositeGlyphSafetyTests.SimpleGlyph());
+        Assert.Throws<InvalidDataException>(() => FontFiles.Load(font));
+    }
+
+    [Fact]
+    public void TruncatedInstructionsCannotConsumeFollowingRecord()
+    {
+        byte[] glyph = [.. EncodedGlyph()[..12], 0, 4, 0xb1, 1];
+        Assert.Throws<InvalidDataException>(() =>
+            FontFiles.Load(CompositeGlyphSafetyTests.Font(glyph, CompositeGlyphSafetyTests.SimpleGlyph())));
+    }
+
+    [Fact]
+    public void MultiContourGlyphCanEndExactlyAtRecordBoundary()
+    {
+        byte[] glyph = [0, 2, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 1, 0, 3, 0, 2, 0xb0, 0, 0x39, 3];
+        var face = FontFiles.Load(CompositeGlyphSafetyTests.Font(
+            CompositeGlyphSafetyTests.SimpleGlyph(), glyph, CompositeGlyphSafetyTests.SimpleGlyph()));
+        var original = face.GetGlyph(1);
+        Assert.Equal(new ushort[] { 1, 3 }, original.EndPoints);
+        Assert.Equal(4, original.GlyphPoints!.Length);
+        Assert.True(original.HasGlyphInstructions);
+
+        var subset = FontSubsetter.Subset(face, new HashSet<ushort> { 1 });
+        var restored = FontFiles.Load(subset.FontData).GetGlyph(subset.GlyphIdMap[1]);
+        Assert.Equal(original.EndPoints, restored.EndPoints);
+        Assert.Equal(original.GlyphPoints, restored.GlyphPoints);
+        Assert.True(restored.HasGlyphInstructions);
+    }
+
+    [Fact]
+    public void RealRobotoGlyphTruncatedByLocaIsRejected()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoRegular);
+        var tables = SfntInspector.Parse(source);
+        uint[] locations = tables.Loca();
+        int glyfOffset = tables.Get("glyf").Offset;
+        int glyphId = Enumerable.Range(0, locations.Length - 2).First(i =>
+            locations[i + 1] - locations[i] >= 16 &&
+            SfntInspector.I16(source, glyfOffset + (int)locations[i]) > 0);
+        uint shortenedEnd = locations[glyphId] + 10;
+        int entry = tables.Get("loca").Offset + (glyphId + 1) * (tables.LongLoca ? 4 : 2);
+        if (tables.LongLoca)
+            BinaryPrimitives.WriteUInt32BigEndian(source.AsSpan(entry), shortenedEnd);
+        else
+            BinaryPrimitives.WriteUInt16BigEndian(source.AsSpan(entry), checked((ushort)(shortenedEnd / 2)));
+
+        Assert.Throws<InvalidDataException>(() => FontFiles.Load(source));
+    }
+
+    [Fact]
+    public void RepeatedFlagsCannotExceedPointCount()
+    {
+        byte[] glyph = EncodedGlyph();
+        glyph[15] = 5;
+        Assert.Throws<InvalidDataException>(() => FontFiles.Load(CompositeGlyphSafetyTests.Font(glyph)));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    public void ContourEndpointsMustBeStrictlyIncreasing(ushort first, ushort second)
+    {
+        byte[] glyph = [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte)first, 0, (byte)second, 0, 0, 0x39, 2];
+        Assert.Throws<InvalidDataException>(() => FontFiles.Load(CompositeGlyphSafetyTests.Font(glyph)));
+    }
+
     [Fact]
     public void LargeSimpleGlyphLoadingAvoidsTemporaryCoordinateArrays()
     {
