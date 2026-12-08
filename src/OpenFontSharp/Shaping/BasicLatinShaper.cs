@@ -119,7 +119,7 @@ public static class BasicLatinShaper
         {
             if (!ligatureLookups.Contains(lookupIndex)) continue;
             var lookup = gsub.LookupList[lookupIndex];
-            for (int pos = 0; pos < glyphIds.Count - 1; pos++)
+            for (int pos = 0; pos < adapter.Count - 1; pos++)
             {
                 if (TryApplyLigatureLookup(lookup, adapter, pos))
                 {
@@ -127,6 +127,7 @@ public static class BasicLatinShaper
                 }
             }
         }
+        adapter.Compact();
     }
 
     /// <summary>
@@ -222,31 +223,104 @@ public static class BasicLatinShaper
     private sealed class GlyphListAdapter : Tables.AdvancedLayout.IGlyphIndexList
     {
         private readonly List<ushort> _glyphs;
+        private int _gapStart;
+        private int _gapEnd;
 
-        public GlyphListAdapter(List<ushort> glyphs) => _glyphs = glyphs;
+        public GlyphListAdapter(List<ushort> glyphs)
+        {
+            _glyphs = glyphs;
+            _gapStart = _gapEnd = glyphs.Count;
+        }
 
-        public int Count => _glyphs.Count;
+        public int Count => _glyphs.Count - (_gapEnd - _gapStart);
 
-        public ushort this[int index] => _glyphs[index];
+        public ushort this[int index] => _glyphs[PhysicalIndex(index)];
 
         /// <summary>Remove 1, add 1 (in-place replacement).</summary>
         public void Replace(int index, ushort newGlyphIndex)
         {
-            _glyphs[index] = newGlyphIndex;
+            _glyphs[PhysicalIndex(index)] = newGlyphIndex;
         }
 
         /// <summary>Remove 'removeLen' glyphs at 'index', insert single glyph.</summary>
         public void Replace(int index, int removeLen, ushort newGlyphIndex)
         {
-            _glyphs.RemoveRange(index, removeLen);
-            _glyphs.Insert(index, newGlyphIndex);
+            if ((uint)index > (uint)Count)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            if (removeLen < 0)
+                throw new ArgumentOutOfRangeException(nameof(removeLen));
+            if (removeLen > Count - index)
+                throw new ArgumentException("The substitution range is invalid.");
+            MoveGap(index);
+            _gapEnd += removeLen;
+            EnsureGap(1);
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs)[_gapStart++] = newGlyphIndex;
         }
 
         /// <summary>Remove 1 glyph at 'index', insert multiple glyphs.</summary>
         public void Replace(int index, ushort[] newGlyphIndices)
         {
-            _glyphs.RemoveAt(index);
-            _glyphs.InsertRange(index, newGlyphIndices);
+            ArgumentNullException.ThrowIfNull(newGlyphIndices);
+            _ = PhysicalIndex(index);
+            MoveGap(index);
+            _gapEnd++;
+            EnsureGap(newGlyphIndices.Length);
+            newGlyphIndices.AsSpan().CopyTo(
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs).Slice(_gapStart));
+            _gapStart += newGlyphIndices.Length;
+        }
+
+        private int PhysicalIndex(int index)
+        {
+            if ((uint)index >= (uint)Count)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            return index < _gapStart ? index : index + _gapEnd - _gapStart;
+        }
+
+        // Keep removed glyphs in a gap so consecutive substitutions do not shift the whole suffix.
+        private void MoveGap(int index)
+        {
+            if (_gapStart == _gapEnd)
+            {
+                _gapStart = _gapEnd = index;
+                return;
+            }
+            Span<ushort> buffer = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs);
+            if (index < _gapStart)
+            {
+                int count = _gapStart - index;
+                buffer.Slice(index, count).CopyTo(buffer.Slice(_gapEnd - count));
+                _gapStart -= count;
+                _gapEnd -= count;
+            }
+            else if (index > _gapStart)
+            {
+                int count = index - _gapStart;
+                buffer.Slice(_gapEnd, count).CopyTo(buffer.Slice(_gapStart));
+                _gapStart += count;
+                _gapEnd += count;
+            }
+        }
+
+        private void EnsureGap(int required)
+        {
+            int extra = required - (_gapEnd - _gapStart);
+            if (extra <= 0) return;
+            int oldSize = _glyphs.Count;
+            int growth = Math.Max(extra, Math.Min(int.MaxValue - oldSize, Math.Max(4, oldSize / 2)));
+            if (growth > int.MaxValue - oldSize)
+                throw new OverflowException("The glyph buffer is too large.");
+            System.Runtime.InteropServices.CollectionsMarshal.SetCount(_glyphs, oldSize + growth);
+            Span<ushort> buffer = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs);
+            buffer.Slice(_gapEnd, oldSize - _gapEnd).CopyTo(buffer.Slice(_gapEnd + growth));
+            _gapEnd += growth;
+        }
+
+        public void Compact()
+        {
+            MoveGap(Count);
+            System.Runtime.InteropServices.CollectionsMarshal.SetCount(_glyphs, _gapStart);
+            _gapEnd = _gapStart;
         }
     }
 
