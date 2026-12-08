@@ -212,7 +212,7 @@ See the [README examples](../README.md) for choosing an appropriate workflow. Th
 The [test coverage matrix](TEST-COVERAGE.md) records the current test methods and distinguishes
 synthetic coverage from real-font and independent-reference evidence. It includes a real
 Source Han CID-keyed CFF subset, HarfBuzz positioning expectations, and a real-font Unicode
-cmap subset test. A small Noto Emoji COLR v1 subset (SIL OFL 1.1) covers outline/metrics/cmap loading and outline-only subsetting; its COLR version, base counts and v0 section were inspected with fontTools 4.60.2. Real Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets add default-instance and bitmap-data evidence. The repository has no real `seac`, COLR v0, or EBLC/EBDT
+cmap subset test. A small Noto Emoji COLR v1 subset (SIL OFL 1.1) covers outline/metrics/cmap loading and outline-only subsetting; its COLR version, base counts and v0 section were inspected with fontTools 4.60.2. A static default-instance subset of Reem Kufi Fun (SIL OFL 1.1) adds COLR v0 layer and palette evidence. Real Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets add default-instance and bitmap-data evidence. The repository has no real `seac` or EBLC/EBDT
 fixture; those paths are covered with synthetic data only. The real TrueType variable-font fixture set
 does not contain a second font with a different axis layout. CI runs the suite in both Debug
 and Release.
