@@ -224,6 +224,8 @@ What a subset keeps: `head`, `hhea`, `maxp`, `hmtx`, `OS/2`, `name`, hinting (`c
 
 To retain Unicode lookup, use `FontSubsetter.Subset(fontBytes, usedGlyphIds, includeUnicodeCmap: true)` (also available for a `Typeface` or a collection member). All Unicode scalar mappings to retained glyphs, including aliases and composite dependencies, are renumbered from the source cmap. The output contains Windows format 4 (BMP) and format 12 (full Unicode, including BMP) subtables. Layout/kerning tables and Unicode variation sequences are still omitted, so this is not a full shaping-preserving font subset. Fonts returned whole keep their original cmap. See [cmap compatibility limits](docs/COMPATIBILITY.md#subset-unicode-cmap).
 
+CFF outline callbacks close each nonempty contour before the next move and at the end of the glyph. No close callback is emitted before the initial move or for an empty glyph.
+
 ### Instantiate a variable TrueType font
 
 ```csharp

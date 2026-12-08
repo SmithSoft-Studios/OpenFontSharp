@@ -16,6 +16,7 @@ internal static class FontFiles
     public const string GreatVibes = "OTF/great-vibes/GreatVibes-Regular.otf";
     public const string CidCff = "OTF/source-han-cid/OpenFontSharp-CID-Reference.otf";
     public const string Cff2Variable = "OTF/source-serif-cff2/OpenFontSharp-Test-CFF2.otf";
+    public const string Cff2Moves = "OTF/source-serif-cff2/OpenFontSharp-Test-CFF2-Moves.otf";
     public const string BitmapFlags = "TTF/noto-cblc/OpenFontSharp-Noto-Flags.ttf";
     public const string Cmap14 = "OTF/noto-cmap14/OpenFontSharp-Cmap14-Reference.otf";
     public const string RobotoCollection = "TTC/Roboto-RegularBold.ttc";
