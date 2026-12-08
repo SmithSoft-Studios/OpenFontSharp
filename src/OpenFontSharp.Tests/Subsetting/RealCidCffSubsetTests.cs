@@ -56,7 +56,7 @@ public class RealCidCffSubsetTests
             "lineTo 304 658", "curveTo 328 573 351 493 378 410", "lineTo 413 297", "close");
     }
 
-    private static string[] Draw(Typeface typeface, ushort glyphId)
+    internal static string[] Draw(Typeface typeface, ushort glyphId)
     {
         var recorder = new OutlineRecorder();
         var data = typeface.GetGlyph(glyphId).GetCff1GlyphData();

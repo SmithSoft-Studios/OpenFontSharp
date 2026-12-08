@@ -1,9 +1,58 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
+using OpenFontSharp.Subsetting;
+using OpenFontSharp.Tests.Subsetting;
 
 namespace OpenFontSharp.Tests;
 
 public class BitmapTableTests
 {
+    [Fact]
+    public void RealColorBitmap_ReadsGlyphMetricsAndPngPayloads()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.BitmapFlags);
+        var face = FontFiles.Load(bytes);
+        Assert.True(face.IsBitmapFont);
+        Assert.Equal(6, face.GlyphCount);
+        Assert.Equal(1, face.GetGlyphIndex(0x1f1f8));
+        Assert.Equal(2, face.GetGlyphIndex(0x1f1fa));
+        string[] hashes =
+        [
+            "83823B1A158220CA444523D24DCD13F37378513A361F20303098CB732B76B22F",
+            "8B42A5D7E98162765C82027E31A1A0AAE84A17AC2FCBF289751838F08D3D2398",
+            "9AAD929D0D7F2A0B1C2AEB2746FC0D5894F02B50531D4C2E24008D182FA2277F",
+            "B7D2CF33CDE46DC7A4D745253EEC21F7D336BADB58D54421DA82BF60745432CC",
+            "27450C789D8170DB969E718B689372CD5CC9948A249DF7214F863DC69EB13DD9",
+        ];
+        for (ushort id = 1; id <= 5; id++)
+        {
+            var glyph = face.GetGlyph(id);
+            Assert.Equal(0, glyph.Bounds.XMin);
+            Assert.Equal(-27, glyph.Bounds.YMin);
+            Assert.Equal(136, glyph.Bounds.XMax);
+            Assert.Equal(101, glyph.Bounds.YMax);
+            Assert.Equal((ushort)136, BitmapAdvance(glyph));
+            using var output = new MemoryStream();
+            face.ReadBitmapContent(glyph, output);
+            Assert.Equal(hashes[id - 1], Convert.ToHexString(SHA256.HashData(output.ToArray())));
+        }
+
+        var subset = FontSubsetter.Subset(bytes, new HashSet<ushort> { 1 });
+        Assert.Empty(subset.GlyphIdMap);
+        Assert.Equal(bytes, subset.FontData);
+    }
+
+    [Fact]
+    public void RealColorBitmap_TruncatedLocationTableIsRejected()
+    {
+        var source = SfntInspector.Parse(FontFiles.Bytes(FontFiles.BitmapFlags));
+        var writer = new TtfWriter(source.SfntVersion);
+        foreach (var table in source.Directory)
+            writer.AddTable(table.Tag, table.Tag == "CBLC" ? source.Bytes(table.Tag)[..20] : source.Bytes(table.Tag));
+
+        Assert.IsType<InvalidDataException>(Record.Exception(() => FontFiles.Load(writer.Build())));
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(false, 2)]

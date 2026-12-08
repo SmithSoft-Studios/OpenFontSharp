@@ -6,6 +6,63 @@ namespace OpenFontSharp.Tests.Subsetting;
 public class Cff2DefaultInstanceTests
 {
     [Fact]
+    public void RealVariableCff2_SubsetsDefaultOutlinesAndMetrics()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.Cff2Variable);
+        var source = FontFiles.Load(bytes);
+        source.GlyphCount.Should().Be(3);
+        source.GetGlyphIndex('A').Should().Be(1);
+        source.GetGlyphIndex('\u00e9').Should().Be(2);
+        source.GetAdvanceWidthFromGlyphIndex(0).Should().Be(640);
+        source.GetAdvanceWidthFromGlyphIndex(1).Should().Be(664);
+        source.GetAdvanceWidthFromGlyphIndex(2).Should().Be(510);
+
+        // Compare drawing geometry separately from the known missing close callbacks.
+        RealCidCffSubsetTests.Draw(source, 1).Where(command => command != "close").Should().Equal(
+            "moveTo 5 0", "lineTo 234 0", "lineTo 234 41", "lineTo 125 56", "lineTo 105 56",
+            "lineTo 5 41", "lineTo 5 0",
+            "moveTo 71 0", "lineTo 118 0", "lineTo 314 576", "lineTo 319 591",
+            "lineTo 299 591", "lineTo 497 0", "lineTo 595 0", "lineTo 365 675",
+            "lineTo 302 675", "lineTo 71 0",
+            "moveTo 177 217", "lineTo 463 217", "lineTo 463 264", "lineTo 177 264",
+            "lineTo 177 217",
+            "moveTo 381 0", "lineTo 653 0", "lineTo 653 41", "lineTo 529 56",
+            "lineTo 507 56", "lineTo 381 41", "lineTo 381 0");
+        RealCidCffSubsetTests.Draw(source, 2).Where(command => command != "close").Should().Equal(
+            "moveTo 277 -13", "curveTo 379 -13 428 31 469 100", "lineTo 448 117",
+            "curveTo 408 71 362 52 300 52", "curveTo 196 52 133 119 133 244",
+            "curveTo 133 389 206 442 274 442", "curveTo 338 442 378 403 378 334",
+            "curveTo 378 305 367 282 313 282", "lineTo 84 282", "lineTo 84 240",
+            "lineTo 454 240", "curveTo 458 253 461 273 461 296",
+            "curveTo 461 417 379 488 274 488", "curveTo 149 488 45 386 45 232",
+            "curveTo 45 78 136 -13 277 -13",
+            "moveTo 216 576", "lineTo 242 557", "curveTo 283 593 322 628 363 665",
+            "curveTo 391 691 397 706 397 720", "curveTo 397 746 378 758 359 758",
+            "curveTo 341 758 324 748 305 717", "curveTo 273 669 244 623 216 576");
+
+        var result = FontSubsetter.Subset(bytes, new HashSet<ushort> { 2 }, includeUnicodeCmap: true);
+        result.GlyphIdMap.Should().Equal(new Dictionary<ushort, ushort> { [0] = 0, [2] = 1 });
+        var subset = SubsetVerifier.VerifyFaithful(source, result);
+        subset.GetGlyphIndex('\u00e9').Should().Be(1);
+        subset.GetGlyphIndex('A').Should().Be(0);
+        var output = SfntInspector.Parse(result.FontData);
+        output.Has("CFF2").Should().BeFalse();
+        output.Has("CFF ").Should().BeTrue();
+    }
+
+    [Fact]
+    public void RealVariableCff2_TruncatedTableIsRejected()
+    {
+        var source = SfntInspector.Parse(FontFiles.Bytes(FontFiles.Cff2Variable));
+        var writer = new TtfWriter(source.SfntVersion);
+        foreach (var table in source.Directory)
+            writer.AddTable(table.Tag, table.Tag == "CFF2" ? source.Bytes(table.Tag)[..4] : source.Bytes(table.Tag));
+
+        var act = () => FontFiles.Load(writer.Build());
+        act.Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
     public void OpenTypeCff2_IsReadableAtItsDefaultInstance()
     {
         var typeface = FontFiles.Load(MinimalOpenTypeFont());
