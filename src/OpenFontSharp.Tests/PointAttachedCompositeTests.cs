@@ -297,9 +297,168 @@ public class PointAttachedCompositeTests
     }
 
     [Fact]
-    public void RejectsUnsupportedParentPhantomAttachment()
+    public void RejectsParentPointInAComponentNotYetAssembled()
     {
         byte[] font = CompositeGlyphSafetyTests.Font(PointGlyph(), Composite(false, 1, 0));
+        Assert.Throws<InvalidDataException>(() => Read(font));
+    }
+
+    [Theory]
+    [InlineData(0, 20d, 0d)]
+    [InlineData(1, 520d, 0d)]
+    [InlineData(2, 0d, 45d)]
+    [InlineData(3, 0d, -555d)]
+    public void AlignsChildOutlineToEachParentPhantom(int phantomIndex, double expectedX, double expectedY)
+    {
+        byte[] composite = Composite(false, 2 + phantomIndex, 0, 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(composite.AsSpan(18), 1);
+        switch (phantomIndex)
+        {
+            case 0:
+                SetBounds(composite, 20, 0, 20, 40);
+                break;
+            case 1:
+                SetBounds(composite, 20, 0, 520, 40);
+                break;
+            case 2:
+                SetBounds(composite, 0, 40, 20, 45);
+                break;
+            default:
+                SetBounds(composite, 0, -555, 20, 45);
+                break;
+        }
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(
+            PointGlyph(10, 20), PointGlyph(30, 40), composite));
+        GlyphPointF[] points = Read(font).GetGlyph(2).GlyphPoints!;
+
+        Assert.Equal(2, points.Length);
+        Assert.Equal(20, points[0].X);
+        Assert.Equal(40, points[0].Y);
+        Assert.Equal(expectedX, points[1].X);
+        Assert.Equal(expectedY, points[1].Y);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void AlignsRepeatedNestedChildPhantomToParentPhantom(int phantomIndex)
+    {
+        byte[] inner = Composite(false, 0, 0, 0x4000);
+        SetBounds(inner, 20, 40, 20, 40);
+        byte[] outer = Composite(false, 4 + phantomIndex, 2 + phantomIndex, 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(10), 0x222);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(12), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(18), 1);
+        SetBounds(outer, 20, 40, 30, 60);
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(
+            PointGlyph(10, 20), inner, outer));
+        font = WithHorizontalAdvances(font, 100, 333, 700);
+        GlyphPointF[] points = Read(font, new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = true
+        }).GetGlyph(2).GlyphPoints!;
+
+        Assert.Equal(new float[] { 30, 30, 20, 20 }, points.Select(point => point.X));
+        Assert.Equal(new float[] { 60, 60, 40, 40 }, points.Select(point => point.Y));
+    }
+
+    [Fact]
+    public void ParentPhantomIndicesUseTheFinalCompositePointCount()
+    {
+        byte[] inner = Composite(false, 0, 0, 0x4000);
+        SetBounds(inner, 20, 40, 20, 40);
+        byte[] outer = new byte[28];
+        BinaryPrimitives.WriteInt16BigEndian(outer, -1);
+        SetBounds(outer, 20, 40, 30, 60);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(10), 0x222);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(12), 1);
+        outer[14] = 10;
+        outer[15] = 20;
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(16), 0x20);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(18), 1);
+        outer[20] = 6;
+        outer[21] = 3;
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(22), 0x02);
+        outer[26] = 10;
+        outer[27] = 20;
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(
+            PointGlyph(10, 20), inner, outer));
+        font = WithHorizontalAdvances(font, 100, 333, 700);
+        GlyphPointF[] points = Read(font, new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = true
+        }).GetGlyph(2).GlyphPoints!;
+
+        Assert.Equal(new float[] { 30, 30, 20, 20, 20 }, points.Select(point => point.X));
+        Assert.Equal(new float[] { 60, 60, 40, 40, 40 }, points.Select(point => point.Y));
+    }
+
+    [Fact]
+    public void AlignsChildToParentPhantomWithAnEmptyFirstComponent()
+    {
+        byte[] composite = Composite(false, 1, 0, 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(composite.AsSpan(18), 1);
+        SetBounds(composite, 10, 0, 10, 0);
+        byte[] font = CompositeGlyphSafetyTests.Font([], PointGlyph(20, 20), composite);
+        Glyph glyph = Read(font).GetGlyph(2);
+
+        Assert.Single(glyph.GlyphPoints!);
+        Assert.Equal(10, glyph.GlyphPoints![0].X);
+        Assert.Equal(0, glyph.GlyphPoints[0].Y);
+        Assert.Equal(new ushort[] { 0 }, glyph.EndPoints);
+    }
+
+    [Fact]
+    public void AlignsTransformedChildOutlineToParentTopPhantom()
+    {
+        byte[] composite = Composite(false, 4, 0, 0x2000);
+        BinaryPrimitives.WriteUInt16BigEndian(composite.AsSpan(18), 1);
+        SetBounds(composite, 0, 40, 20, 45);
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(
+            PointGlyph(10, 20), PointGlyph(30, 40), composite));
+        GlyphPointF[] points = Read(font).GetGlyph(2).GlyphPoints!;
+
+        Assert.Equal(new float[] { 20, 0 }, points.Select(point => point.X));
+        Assert.Equal(new float[] { 40, 45 }, points.Select(point => point.Y));
+    }
+
+    [Fact]
+    public void ParentPhantomAttachmentSurvivesReducedSubsetAndRestore()
+    {
+        byte[] composite = Composite(false, 4, 0, 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(composite.AsSpan(18), 1);
+        SetBounds(composite, 0, 40, 20, 45);
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(
+            PointGlyph(10, 20), PointGlyph(30, 40), composite, PointGlyph(50, 60)));
+        var options = new FontReadOptions { AlignCompositePoints = true };
+        Typeface face = Read(font, options);
+        var subset = FontSubsetter.Subset(face, new HashSet<ushort> { 2 });
+        ushort subsetId = subset.GlyphIdMap.TryGetValue(2, out ushort mapped) ? mapped : (ushort)2;
+        Typeface subsetFace = Read(subset.FontData, options);
+        GlyphPointF[] subsetPoints = subsetFace.GetGlyph(subsetId).GlyphPoints!;
+        Assert.Equal(0, subsetPoints[1].X);
+        Assert.Equal(45, subsetPoints[1].Y);
+
+        var ticket = subsetFace.TrimDown();
+        Assert.NotNull(ticket);
+        subsetFace.RestoreUp(ticket, new MemoryStream(subset.FontData));
+        subsetPoints = subsetFace.GetGlyph(subsetId).GlyphPoints!;
+        Assert.Equal(0, subsetPoints[1].X);
+        Assert.Equal(45, subsetPoints[1].Y);
+    }
+
+    [Fact]
+    public void ParentVerticalPhantomAttachmentRequiresVerticalMetrics()
+    {
+        byte[] composite = Composite(false, 4, 0, 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(composite.AsSpan(18), 1);
+        byte[] font = CompositeGlyphSafetyTests.Font(
+            PointGlyph(10, 20), PointGlyph(30, 40), composite);
+
         Assert.Throws<OpenFontNotSupportedException>(() => Read(font));
     }
 
