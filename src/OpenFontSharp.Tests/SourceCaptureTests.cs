@@ -55,6 +55,57 @@ public class SourceCaptureTests
     }
 
     [Fact]
+    public void ReadOptionsCanSkipRetainingOriginalSourceBytes()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoRegular);
+        var stream = new MemoryStream(source);
+
+        var face = Assert.IsType<Typeface>(new OpenFontReader().ReadWithOptions(
+            stream, new FontReadOptions { RetainOriginalFontData = false }));
+
+        Assert.False(stream.CanRead);
+        Assert.NotEqual((ushort)0, face.GetGlyphIndex('A'));
+        Assert.Null(face.GetOriginalFontData());
+        Assert.Throws<NotSupportedException>(() =>
+            FontSubsetter.Subset(face, new HashSet<ushort> { face.GetGlyphIndex('A') }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Woff2ReadOptionsCanSkipRetainingOriginalSource(bool fileStream)
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
+        Stream stream = fileStream
+            ? File.OpenRead(FontFiles.PathOf(FontFiles.RobotoWoff2))
+            : new MemoryStream(source);
+
+        var face = Assert.IsType<Typeface>(new OpenFontReader().ReadWithOptions(
+            stream, new FontReadOptions { RetainOriginalFontData = false }));
+
+        Assert.False(stream.CanRead);
+        Assert.NotEqual((ushort)0, face.GetGlyphIndex('A'));
+        Assert.Null(face.GetOriginalFontData());
+        Assert.Throws<NotSupportedException>(() =>
+            FontSubsetter.Subset(face, new HashSet<ushort> { face.GetGlyphIndex('A') }));
+    }
+
+    [Fact]
+    public void CollectionMemberReadCanSkipRetainingOriginalSourceBytes()
+    {
+        byte[] collection = FontFiles.Bytes(FontFiles.RobotoCollection);
+        int memberOffset = (int)SfntInspector.U32(collection, 16);
+        var stream = new MemoryStream(collection);
+
+        var face = Assert.IsType<Typeface>(new OpenFontReader().ReadWithOptions(
+            stream, new FontReadOptions { RetainOriginalFontData = false }, memberOffset));
+
+        Assert.False(stream.CanRead);
+        Assert.NotEqual((ushort)0, face.GetGlyphIndex('A'));
+        Assert.Null(face.GetOriginalFontData());
+    }
+
+    [Fact]
     public void FileStreamCaptureAvoidsAnExtraSourceSizedAllocation()
     {
         using var stream = File.OpenRead(FontFiles.PathOf(FontFiles.RobotoRegular));
@@ -192,6 +243,14 @@ public class SourceCaptureTests
     {
         byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
         Assert.Throws<InvalidDataException>(() => new OpenFontReader().Read(new MemoryStream(source[..47])));
+    }
+
+    [Fact]
+    public void Woff2WithoutSourceRetentionStillRejectsTruncation()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
+        Assert.Throws<InvalidDataException>(() => new OpenFontReader().ReadWithOptions(
+            new MemoryStream(source[..47]), new FontReadOptions { RetainOriginalFontData = false }));
     }
 
     [Fact]

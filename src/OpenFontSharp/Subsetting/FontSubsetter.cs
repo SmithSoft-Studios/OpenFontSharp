@@ -182,8 +182,8 @@ public static class FontSubsetter
     /// <returns>The standalone subset and ID remapping.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="NotSupportedException">
-    /// The typeface holds no original bytes (it was read from a non-seekable stream), or
-    /// its format cannot be subset.
+    /// The typeface holds no original bytes because retention was disabled, the source was not seekable, or capture failed,
+    /// or its format cannot be subset.
     /// </exception>
     public static SubsetResult Subset(Typeface typeface, ISet<ushort> usedGlyphIds)
         => Subset(typeface, usedGlyphIds, includeUnicodeCmap: false);
@@ -203,9 +203,8 @@ public static class FontSubsetter
         if (original is not { Length: > 0 })
         {
             throw new NotSupportedException(
-                "The typeface does not hold its original font bytes (it was read from a " +
-                "non-seekable stream), and outlines cannot be copied from the parsed model. " +
-                "Read the font from a seekable stream or pass the font bytes instead.");
+                "The typeface does not retain its original font bytes, and outlines cannot be copied from the parsed model. " +
+                "Read it with RetainOriginalFontData enabled or pass the font bytes instead.");
         }
 
         var result = Subset(original, usedGlyphIds, includeUnicodeCmap,

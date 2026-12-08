@@ -257,9 +257,9 @@ namespace OpenFontSharp
         public Typeface? Read(Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full)
             => ReadCore(stream, streamStartOffset, readFlags, null);
 
-        /// <summary>Reads a typeface with configurable character-map selection and optional table groups.</summary>
+        /// <summary>Reads a typeface with configurable character-map selection, source-byte retention, and optional table groups.</summary>
         /// <param name="stream">A readable, seekable stream. The reader closes it when finished.</param>
-        /// <param name="options">Character-map selection and optional table groups to skip; required data is always loaded.</param>
+        /// <param name="options">Character-map selection, source-byte retention, and optional table groups to skip; required data is always loaded.</param>
         /// <param name="streamStartOffset">The member offset obtained from <see cref="ReadPreview"/>, or zero for a standalone font.</param>
         /// <returns>The parsed font, or null for a collection without a member offset or when decoding fails.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
@@ -278,10 +278,11 @@ namespace OpenFontSharp
         {
             Typeface typeface = new Typeface();
 
-            // Retain the original bytes. Subsetting has to copy glyph records verbatim,
-            // and the parsed model cannot reproduce them faithfully, so a Typeface that
-            // has forgotten where it came from cannot be subset at all.
-            byte[]? originalData = CaptureOriginalBytes(stream, streamStartOffset);
+            // Subsetting has to copy glyph records verbatim, which the parsed model
+            // cannot reproduce. Retention can be disabled for read-only typefaces.
+            byte[]? originalData = (readOptions?.RetainOriginalFontData ?? true)
+                ? CaptureOriginalBytes(stream, streamStartOffset)
+                : null;
 
             try
             {
