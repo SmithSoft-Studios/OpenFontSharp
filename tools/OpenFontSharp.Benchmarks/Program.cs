@@ -10,6 +10,7 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string root = args.Length == 0 ? Directory.GetCurrentDirectory() : Path.GetFullPath(args[0]);
 bool longShaping = args.Length > 1 && args[1] == "--long-shaping";
 bool woff2Loading = args.Length > 1 && args[1] == "--woff2-loading";
+bool trueTypeLoading = args.Length > 1 && args[1] == "--truetype-loading";
 string fonts = Path.Combine(root, "src", "OpenFontSharp.Tests", "Resources", "Fonts");
 string[] paths =
 [
@@ -17,6 +18,19 @@ string[] paths =
     Path.Combine(fonts, "TTF", "Shantell_Sans", "static", "ShantellSans-Regular.ttf"),
     Path.Combine(fonts, "OTF", "great-vibes", "GreatVibes-Regular.otf")
 ];
+if (trueTypeLoading)
+{
+    foreach (string path in paths.Take(2))
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        Typeface LoadTrueTypeFont() => new OpenFontReader().ReadWithOptions(new MemoryStream(bytes),
+            new FontReadOptions { SkipTableGroups = FontTableGroups.AdvancedLayout })
+            ?? throw new InvalidDataException("Font failed to load.");
+        Console.WriteLine($"\n{Path.GetFileName(path)} ({bytes.Length} bytes)");
+        Measure("load/TrueType/no-advanced-layout", 300, () => LoadTrueTypeFont());
+    }
+    return;
+}
 const string unit = "office affinity AV To ";
 string text = string.Concat(Enumerable.Repeat(unit, 4));
 var options = new ShapingOptions { EnableGposPositioning = true };
