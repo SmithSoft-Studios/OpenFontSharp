@@ -113,6 +113,7 @@ public static class BasicLatinShaper
                     ligatureLookups.Add(index);
             }
         }
+        if (ligatureLookups.Count == 0) return;
 
         var adapter = new GlyphListAdapter(glyphIds);
         for (int lookupIndex = 0; lookupIndex < gsub.LookupList.Count; lookupIndex++)
@@ -184,21 +185,39 @@ public static class BasicLatinShaper
         if (gpos == null || featureTables == null)
             return false;
 
-        var lookupIndices = new HashSet<ushort>();
+        bool hasFeatureLookups = false;
+        foreach (var feature in featureTables)
+        {
+            if (feature.FeatureTag == featureTag && feature.LookupListIndices.Length != 0)
+            {
+                hasFeatureLookups = true;
+                break;
+            }
+        }
+        if (!hasFeatureLookups) return false;
+
+        var lookupIndices = new bool[gpos.LookupList.Count];
+        bool hasLookupIndices = false;
         foreach (var feature in featureTables)
         {
             if (feature.FeatureTag == featureTag)
             {
                 foreach (ushort index in feature.LookupListIndices)
-                    lookupIndices.Add(index);
+                {
+                    if (index < lookupIndices.Length)
+                    {
+                        lookupIndices[index] = true;
+                        hasLookupIndices = true;
+                    }
+                }
             }
         }
+        if (!hasLookupIndices) return false;
 
         bool appliedFeature = false;
         for (int i = 0; i < gpos.LookupList.Count; i++)
         {
-            if (i > ushort.MaxValue || !lookupIndices.Contains((ushort)i))
-                continue;
+            if (!lookupIndices[i]) continue;
 
             var lookup = gpos.LookupList[i];
             // Type 9 is an extension lookup: the reader already resolved it to the wrapped subtables, so large

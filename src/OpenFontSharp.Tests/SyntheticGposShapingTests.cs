@@ -48,6 +48,23 @@ public class SyntheticGposShapingTests
     }
 
     [Fact]
+    public void DuplicateFeatureLookupIndicesApplyPositioningOnce()
+    {
+        byte[] source = LoadRobotoBytes();
+        Typeface original = ReadFont(source);
+        var baseline = BasicLatinShaper.Shape(original, "AV");
+        ushort first = baseline.GlyphIds[0];
+        ushort second = baseline.GlyphIds[1];
+        byte[] gpos = BuildGpos("kern", 2, BuildPairFormat1(first, second), duplicateLookupIndex: true);
+        Typeface typeface = ReadFont(ReplaceTable(source, "GPOS", gpos));
+
+        var result = BasicLatinShaper.Shape(typeface, "AV", new ShapingOptions { EnableGposPositioning = true });
+
+        result.Advances[0].Should().Be(typeface.GetAdvanceWidthFromGlyphIndex(first) - 80);
+        result.XOffsets.Should().Equal(0, 12);
+    }
+
+    [Fact]
     public void PairPositionFormat2_AppliesClassPairAdjustmentsWhenEnabled()
     {
         byte[] source = LoadRobotoBytes();
@@ -220,21 +237,24 @@ public class SyntheticGposShapingTests
         ushort lookupType,
         byte[] subtable,
         bool malformedLookupOffset = false,
-        bool malformedLookupListOffset = false)
+        bool malformedLookupListOffset = false,
+        bool duplicateLookupIndex = false)
     {
         var bytes = new List<byte>();
         U16(bytes, 1);
         U16(bytes, 0);
         U16(bytes, 10);
         U16(bytes, 12);
-        U16(bytes, 26);
+        U16(bytes, (ushort)(duplicateLookupIndex ? 28 : 26));
         U16(bytes, 0);
         U16(bytes, 1);
         U32(bytes, Tag(featureTag));
         U16(bytes, 8);
         U16(bytes, 0);
-        U16(bytes, 1);
+        U16(bytes, (ushort)(duplicateLookupIndex ? 2 : 1));
         U16(bytes, 0);
+        if (duplicateLookupIndex)
+            U16(bytes, 0);
         U16(bytes, 1);
         U16(bytes, malformedLookupListOffset ? ushort.MaxValue : (ushort)4);
         U16(bytes, lookupType);

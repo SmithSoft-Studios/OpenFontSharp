@@ -57,6 +57,8 @@ The reader closes the supplied stream. Use a new readable, seekable stream for e
 
 TrueType simple-glyph coordinates are decoded into their final point storage without temporary X and Y arrays. The allocation savings vary with the font; see the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
 
+Opt-in GPOS shaping avoids per-call hash sets when selecting feature lookups; measured allocation changes and workload limitations are recorded in the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
+
 After loading and publishing a typeface, concurrent glyph and glyph-name lookups and basic shaping may share it when callers use separate outputs and do not mutate the font. Synchronize `TrimDown`, `RestoreUp`, `UpdateAllCffGlyphBounds`, property changes, and mutations of exposed glyph/table arrays against all other access. Stateful interpreters, streams, and caller-supplied output collections should not be shared without synchronization. `GetOriginalFontData()` returns a copy.
 
 `TextMeasurer.MeasureWidth(Typeface, ...)` maps Unicode runes but does not apply kerning or shaping. Prefer this overload for real fonts: the legacy `FontInfo` overload indexes its width array directly by UTF-16 character value, not by a `cmap` lookup. `FontInfo.GlyphWidths` produced by `FontLoader` is indexed by glyph ID, so that overload is not a general-purpose measurement path for loaded fonts.
