@@ -6,6 +6,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Added
 - Add an optional `--truetype-loading` benchmark mode that isolates real-font glyph loading from advanced-layout table parsing.
+- Add an optional `--shaping-scaling` benchmark mode for GPOS and non-GPOS text sizes with plain and ligature-heavy inputs.
 - A licensed real-font-derived COLR v0/CPAL fixture with fontTools comparisons, including layer order, foreground color, palette and subset interactions.
 - Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.
 - Real OFL-licensed Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets with independent-reference tests.
@@ -25,6 +26,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Capture source bytes for seekable streams other than exact `MemoryStream` instances, when reported length is up to 64 MiB, into a single detached buffer; this reduces allocations for wrappers such as `BufferedStream` while preserving fallback for unavailable or changing lengths.
 - Read composite glyph instructions when any component sets `WE_HAVE_INSTRUCTIONS`, including in default mode; truncated instruction streams are rejected.
 - Reject cyclic, out-of-range, truncated, or excessively expanded TrueType composite glyphs with `InvalidDataException`; nesting and resource limits also apply to otherwise valid fonts.
+- Use binary search for ordered ClassDef format 2 ranges and reject reversed, overlapping, or unordered ranges.
 - Bound cmap formats 0, 6, 12 and 14 to their declared tables; reject invalid format-12 ranges and excessive, duplicate or out-of-range format-14 records with `InvalidDataException`. Valid lookup behavior is unchanged.
 - SVG glyph-index caches are safely published for concurrent first reads.
 - Concurrent cmap and CFF glyph-name lookup caches are safely published; CFF name lookups continue to work after the first lookup and across trim/restore. Debug TrueType and CFF glyph IDs are assigned atomically.

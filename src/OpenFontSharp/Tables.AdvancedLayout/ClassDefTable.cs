@@ -121,10 +121,15 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                         ClassRangeRecord[] records = new ClassRangeRecord[classRangeCount];
                         for (int i = 0; i < classRangeCount; ++i)
                         {
-                            records[i] = new ClassRangeRecord(
-                                reader.ReadUInt16(), //start glyph id
-                                reader.ReadUInt16(), //end glyph id
-                                reader.ReadUInt16()); //classNo
+                            ushort startGlyphId = reader.ReadUInt16();
+                            ushort endGlyphId = reader.ReadUInt16();
+                            ushort classNo = reader.ReadUInt16();
+                            if (startGlyphId > endGlyphId ||
+                                (i != 0 && startGlyphId <= records[i - 1].endGlyphId))
+                            {
+                                throw new InvalidDataException("Class definition ranges must be ordered and non-overlapping.");
+                            }
+                            records[i] = new ClassRangeRecord(startGlyphId, endGlyphId, classNo);
                         }
                         classDefTable.records = records;
                     }
@@ -181,21 +186,23 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                     {
                         ClassRangeRecord[] records = this.records
                             ?? throw new InvalidOperationException("The class definition has not been parsed.");
-                        for (int i = 0; i < records.Length; ++i)
+                        int low = 0;
+                        int high = records.Length - 1;
+                        while (low <= high)
                         {
-                            //TODO: review a proper method here again
-                            //esp. binary search
-                            ClassRangeRecord rec = records[i];
-                            if (rec.startGlyphId <= glyphIndex)
+                            int mid = low + ((high - low) >> 1);
+                            ClassRangeRecord rec = records[mid];
+                            if (glyphIndex < rec.startGlyphId)
                             {
-                                if (glyphIndex <= rec.endGlyphId)
-                                {
-                                    return rec.classNo;
-                                }
+                                high = mid - 1;
+                            }
+                            else if (glyphIndex > rec.endGlyphId)
+                            {
+                                low = mid + 1;
                             }
                             else
                             {
-                                return -1;//no need to go further
+                                return rec.classNo;
                             }
                         }
                         return -1;

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using OpenFontSharp.Shaping;
+using OpenFontSharp.Tests.Subsetting;
 
 namespace OpenFontSharp.Tests;
 
@@ -83,6 +84,47 @@ public class SyntheticGposShapingTests
     }
 
     [Fact]
+    public void PairPositionFormat2_UsesOrderedClassDefinitionRanges()
+    {
+        byte[] source = LoadRobotoBytes();
+        Typeface original = ReadFont(source);
+        var baseline = BasicLatinShaper.Shape(original, "AV");
+        ushort first = baseline.GlyphIds[0];
+        ushort second = baseline.GlyphIds[1];
+        byte[] gpos = BuildGpos("kern", 2,
+            BuildPairFormat2(first, second, useRangeClassDefinitions: true));
+        Typeface typeface = ReadFont(ReplaceTable(source, "GPOS", gpos));
+
+        var result = BasicLatinShaper.Shape(typeface, "AV", new ShapingOptions { EnableGposPositioning = true });
+
+        result.Advances[0].Should().Be(typeface.GetAdvanceWidthFromGlyphIndex(first) - 40);
+        result.Advances[1].Should().Be(typeface.GetAdvanceWidthFromGlyphIndex(second) + 3);
+        result.XOffsets.Should().Equal(0, 5);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void PairPositionFormat2_RejectsMalformedClassDefinitionRanges(
+        bool overlappingClassDefinition,
+        bool reversedClassDefinition,
+        bool unorderedClassDefinition)
+    {
+        byte[] source = LoadRobotoBytes();
+        Typeface original = ReadFont(source);
+        var baseline = BasicLatinShaper.Shape(original, "AV");
+        byte[] gpos = BuildGpos("kern", 2, BuildPairFormat2(
+            baseline.GlyphIds[0], baseline.GlyphIds[1],
+            useRangeClassDefinitions: true,
+            overlappingClassDefinition: overlappingClassDefinition,
+            reversedClassDefinition: reversedClassDefinition,
+            unorderedClassDefinition: unorderedClassDefinition));
+
+        Assert.Throws<InvalidDataException>(() => ReadFont(ReplaceTable(source, "GPOS", gpos)));
+    }
+
+    [Fact]
     public void MarkToBasePositionsCombiningMarkWhenEnabled()
     {
         byte[] source = LoadRobotoBytes();
@@ -148,7 +190,13 @@ public class SyntheticGposShapingTests
         return bytes.ToArray();
     }
 
-    private static byte[] BuildPairFormat2(ushort first, ushort second)
+    private static byte[] BuildPairFormat2(
+        ushort first,
+        ushort second,
+        bool useRangeClassDefinitions = false,
+        bool overlappingClassDefinition = false,
+        bool reversedClassDefinition = false,
+        bool unorderedClassDefinition = false)
     {
         var bytes = new List<byte>();
         U16(bytes, 2);
@@ -171,9 +219,17 @@ public class SyntheticGposShapingTests
         }
 
         ushort classDef1Offset = (ushort)bytes.Count;
-        ClassDef1(bytes, first, 1);
+        if (useRangeClassDefinitions)
+            ClassDef2(bytes, first, 1, overlappingClassDefinition, reversedClassDefinition,
+                unorderedClassDefinition);
+        else
+            ClassDef1(bytes, first, 1);
         ushort classDef2Offset = (ushort)bytes.Count;
-        ClassDef1(bytes, second, 1);
+        if (useRangeClassDefinitions)
+            ClassDef2(bytes, second, 1, overlappingClassDefinition, reversedClassDefinition,
+                unorderedClassDefinition, targetAtFirst: true);
+        else
+            ClassDef1(bytes, second, 1);
         ushort coverageOffset = (ushort)bytes.Count;
         U16(bytes, 1);
         U16(bytes, 1);
@@ -182,6 +238,80 @@ public class SyntheticGposShapingTests
         SetU16(bytes, 8, classDef1Offset);
         SetU16(bytes, 10, classDef2Offset);
         return bytes.ToArray();
+    }
+
+    private static void ClassDef2(
+        List<byte> bytes,
+        ushort glyph,
+        ushort classValue,
+        bool overlapping,
+        bool reversed = false,
+        bool unordered = false,
+        bool targetAtFirst = false)
+    {
+        if (reversed)
+        {
+            U16(bytes, 2);
+            U16(bytes, 1);
+            U16(bytes, (ushort)(glyph + 1));
+            U16(bytes, glyph);
+            U16(bytes, classValue);
+            return;
+        }
+        if (unordered)
+        {
+            U16(bytes, 2);
+            U16(bytes, 2);
+            U16(bytes, (ushort)(glyph + 1));
+            U16(bytes, (ushort)(glyph + 1));
+            U16(bytes, 0);
+            U16(bytes, glyph);
+            U16(bytes, glyph);
+            U16(bytes, classValue);
+            return;
+        }
+        if (overlapping)
+        {
+            U16(bytes, 2);
+            U16(bytes, 2);
+            U16(bytes, (ushort)(glyph - 1));
+            U16(bytes, glyph);
+            U16(bytes, 0);
+            U16(bytes, glyph);
+            U16(bytes, (ushort)(glyph + 1));
+            U16(bytes, classValue);
+            return;
+        }
+
+        U16(bytes, 2);
+        U16(bytes, 4);
+        if (targetAtFirst)
+        {
+            U16(bytes, glyph);
+            U16(bytes, glyph);
+            U16(bytes, classValue);
+            for (ushort offset = 2; offset <= 6; offset += 2)
+            {
+                U16(bytes, (ushort)(glyph + offset));
+                U16(bytes, (ushort)(glyph + offset));
+                U16(bytes, 0);
+            }
+        }
+        else
+        {
+            for (int offset = 3; offset >= 1; offset -= 2)
+            {
+                U16(bytes, (ushort)(glyph - offset));
+                U16(bytes, (ushort)(glyph - offset));
+                U16(bytes, 0);
+            }
+            U16(bytes, glyph);
+            U16(bytes, glyph);
+            U16(bytes, classValue);
+            U16(bytes, (ushort)(glyph + 1));
+            U16(bytes, (ushort)(glyph + 1));
+            U16(bytes, 0);
+        }
     }
 
     private static void ClassDef1(List<byte> bytes, ushort glyph, ushort classValue)
@@ -276,6 +406,24 @@ public class SyntheticGposShapingTests
         replacement.CopyTo(result, tableOffset);
         WriteU32(result, record + 8, (uint)tableOffset);
         WriteU32(result, record + 12, (uint)replacement.Length);
+
+        int headRecord = FindTableRecord(result, tableCount, "head");
+        int headOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(result.AsSpan(headRecord + 8));
+        int headLength = (int)BinaryPrimitives.ReadUInt32BigEndian(result.AsSpan(headRecord + 12));
+        result.AsSpan(headOffset + 8, 4).Clear();
+        WriteU32(result, headRecord + 4, SfntInspector.Checksum(result.AsSpan(headOffset, headLength)));
+        WriteU32(result, record + 4, SfntInspector.Checksum(result.AsSpan(tableOffset, replacement.Length)));
+        WriteU32(result, headOffset + 8, 0xB1B0AFBAu - SfntInspector.Checksum(result));
+
+        var inspector = SfntInspector.Parse(result);
+        foreach (var table in inspector.Directory)
+        {
+            byte[] tableBytes = inspector.Bytes(table.Tag);
+            if (table.Tag == "head")
+                tableBytes.AsSpan(8, 4).Clear();
+            SfntInspector.Checksum(tableBytes).Should().Be(table.Checksum, $"'{table.Tag}' checksum");
+        }
+        SfntInspector.Checksum(result).Should().Be(0xB1B0AFBAu);
         return result;
     }
 
