@@ -12,6 +12,7 @@ bool longShaping = args.Length > 1 && args[1] == "--long-shaping";
 bool woff2Loading = args.Length > 1 && args[1] == "--woff2-loading";
 bool trueTypeLoading = args.Length > 1 && args[1] == "--truetype-loading";
 bool alignmentLoading = args.Length > 1 && args[1] == "--alignment-loading";
+bool shapingScaling = args.Length > 1 && args[1] == "--shaping-scaling";
 string fonts = Path.Combine(root, "src", "OpenFontSharp.Tests", "Resources", "Fonts");
 string[] paths =
 [
@@ -53,6 +54,50 @@ if (alignmentLoading)
         Measure("load/TrueType/alignment-enabled", 100, () => Load(true));
         GC.KeepAlive(disabled);
         GC.KeepAlive(enabled);
+    }
+    return;
+}
+if (shapingScaling)
+{
+    const string plainUnit = "AVATAR To WAR VARY 123 ";
+    const string ligatureUnit = "ffiffiffiffiffiffiffiff";
+    int[] lengths = [88, 1056, 4224, 8448, 32768];
+    var scalingGposOptions = new ShapingOptions { EnableGposPositioning = true };
+    var scalingNoGposOptions = new ShapingOptions { EnableGposPositioning = false };
+    Console.WriteLine($"Runtime: {Environment.Version}; OS: {Environment.OSVersion}");
+    Console.WriteLine("Scaling measurements use five-batch medians; no-GPOS retains legacy kern processing.");
+    foreach (string path in paths.Take(2))
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        Typeface face = new OpenFontReader().Read(new MemoryStream(bytes))
+            ?? throw new InvalidDataException("Font failed to load.");
+        Console.WriteLine($"\n{Path.GetFileName(path)} ({bytes.Length} bytes, {face.GlyphCount} glyphs)");
+        foreach (int length in lengths)
+        {
+            int count = Math.Clamp(1_000_000 / length, 10, 1000);
+            foreach ((string name, string patternUnit) in new[]
+            {
+                ("plain", plainUnit),
+                ("ligature-heavy", ligatureUnit)
+            })
+            {
+                string scalingText = string.Concat(Enumerable.Repeat(patternUnit,
+                    (length + patternUnit.Length - 1) / patternUnit.Length))[..length];
+                ShapingResult withGpos = BasicLatinShaper.Shape(face, scalingText, scalingGposOptions);
+                ShapingResult withoutGpos = BasicLatinShaper.Shape(face, scalingText, scalingNoGposOptions);
+                if (withGpos.GlyphIds.Length == 0 ||
+                    withGpos.GlyphIds.Length != withGpos.Advances.Length ||
+                    withoutGpos.GlyphIds.Length != withoutGpos.Advances.Length ||
+                    !withGpos.GlyphIds.SequenceEqual(withoutGpos.GlyphIds))
+                    throw new InvalidDataException("GPOS changed shaped glyph IDs or returned inconsistent arrays.");
+
+                Measure($"shape/{name}/{length}/gpos", count,
+                    () => BasicLatinShaper.Shape(face, scalingText, scalingGposOptions));
+                Measure($"shape/{name}/{length}/no-gpos", count,
+                    () => BasicLatinShaper.Shape(face, scalingText, scalingNoGposOptions));
+            }
+        }
+        GC.KeepAlive(face);
     }
     return;
 }
