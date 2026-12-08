@@ -7,6 +7,7 @@ namespace OpenFontSharp.Tests;
 public class ColorTableTests
 {
     private const string NotoColrV1 = "TTF/NotoEmoji/OpenFontSharp-Noto-COLRv1.ttf";
+    private const string ReemColrV0 = "TTF/reem-kufi-colrv0/OpenFontSharp-COLRv0-Test.ttf";
 
     [Theory]
     [InlineData(false)]
@@ -154,6 +155,89 @@ public class ColorTableTests
         Assert.Empty(result.GlyphIdMap);
         Assert.Equal(bytes, result.FontData);
         Assert.Equal((ushort)1, FontFiles.Load(result.FontData).ColorTableVersion);
+    }
+
+    [Fact]
+    public void Read_RealColrV0LayersAndPaletteMatchFontTools()
+    {
+        var face = FontFiles.Load(ReemColrV0);
+        Assert.Equal((ushort)0, face.ColorTableVersion);
+        Assert.Equal(11, face.GlyphCount);
+        Assert.Equal(1, face.PaletteCount);
+        Assert.Equal(new[] { (200, 0, 5, 255), (196, 156, 51, 255), (117, 188, 234, 255) },
+            face.GetPalette(0).Select(c => ((int)c.Red, (int)c.Green, (int)c.Blue, (int)c.Alpha)));
+
+        Assert.Equal((ushort)1, face.GetGlyphIndex(0x69));
+        Assert.Equal((ushort)3, face.GetGlyphIndex(0x64b));
+        Assert.Equal((ushort)5, face.GetGlyphIndex(0x653));
+        Assert.Equal(new[] { (8, 0), (9, 65535) },
+            face.GetColorLayers(1).Select(l => ((int)l.GlyphId, (int)l.PaletteIndex)));
+        Assert.Equal(new[] { (3, 2) },
+            face.GetColorLayers(3).Select(l => ((int)l.GlyphId, (int)l.PaletteIndex)));
+        Assert.Equal(new[] { (10, 1) },
+            face.GetColorLayers(5).Select(l => ((int)l.GlyphId, (int)l.PaletteIndex)));
+        foreach (ushort id in new ushort[] { 0, 2, 4, 6, 7, 8, 9, 10 })
+            Assert.Empty(face.GetColorLayers(id));
+        Assert.Equal(18, face.GetGlyph(8).GlyphPoints!.Length);
+        Assert.Equal(4, face.GetGlyph(9).GlyphPoints!.Length);
+        Assert.Equal(54, face.GetGlyph(10).GlyphPoints!.Length);
+        Assert.Equal((ushort)259, face.GetAdvanceWidthFromGlyphIndex(1));
+    }
+
+    [Fact]
+    public void TrimAndRestore_RealColrV0RestoresLayersAndPalette()
+    {
+        byte[] source = FontFiles.Bytes(ReemColrV0);
+        var face = FontFiles.Load(source);
+        var ticket = face.TrimDown();
+        Assert.NotNull(ticket);
+        Assert.Null(face.ColorTableVersion);
+        Assert.Empty(face.GetColorLayers(1));
+        Assert.Equal(0, face.PaletteCount);
+        face.RestoreUp(ticket, new MemoryStream(source));
+        Assert.Equal((ushort)0, face.ColorTableVersion);
+        Assert.Equal(new[] { (8, 0), (9, 65535) },
+            face.GetColorLayers(1).Select(l => ((int)l.GlyphId, (int)l.PaletteIndex)));
+        Assert.Equal((byte)200, face.GetPalette(0)[0].Red);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Subset_RealColrV0RetainsOutlinesButDropsColor(bool parsed)
+    {
+        byte[] bytes = FontFiles.Bytes(ReemColrV0);
+        var face = FontFiles.Load(bytes);
+        var glyphs = new HashSet<ushort> { 1, 8 };
+        var result = parsed
+            ? FontSubsetter.Subset(face, glyphs, includeUnicodeCmap: true)
+            : FontSubsetter.Subset(bytes, glyphs, includeUnicodeCmap: true);
+        var subset = SubsetVerifier.VerifyFaithful(face, result);
+        Assert.False(SfntInspector.Parse(result.FontData).Has("COLR"));
+        Assert.False(SfntInspector.Parse(result.FontData).Has("CPAL"));
+        Assert.Equal(result.GlyphIdMap[1], subset.GetGlyphIndex(0x69));
+        Assert.Empty(subset.GetColorLayers(result.GlyphIdMap[1]));
+    }
+
+    [Fact]
+    public void Subset_RealColrV0RetainingAllGlyphsKeepsColor()
+    {
+        byte[] source = FontFiles.Bytes(ReemColrV0);
+        var face = FontFiles.Load(source);
+        var glyphs = Enumerable.Range(0, face.GlyphCount).Select(i => (ushort)i).ToHashSet();
+        var result = FontSubsetter.Subset(face, glyphs);
+        Assert.Empty(result.GlyphIdMap);
+        Assert.Equal(source, result.FontData);
+        Assert.Equal((ushort)0, FontFiles.Load(result.FontData).ColorTableVersion);
+    }
+
+    [Fact]
+    public void Read_RealColrV0RejectsInvalidLayerCount()
+    {
+        byte[] bytes = FontFiles.Bytes(ReemColrV0);
+        int colr = SfntInspector.Parse(bytes).Directory.Single(t => t.Tag == "COLR").Offset;
+        Put16(bytes, colr + 12, ushort.MaxValue);
+        Assert.Throws<InvalidDataException>(() => FontFiles.Load(bytes));
     }
 
     [Fact]

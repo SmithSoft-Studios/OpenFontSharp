@@ -219,7 +219,7 @@ The output is always a plain TrueType (`0x00010000`) or CFF (`OTTO`) font. Witho
 | WOFF 1.0 (`.woff`) | Roboto, Great Vibes | Supported: decoded, then subset as TTF/OTF |
 | WOFF 2.0 (`.woff2`) | Synthetic simple/composite glyphs and metrics; Roboto (every glyph compared with the TTF and a fontTools reference); in-test Great Vibes wrapper | Supported: host Brotli hook required, decoded then subset as TTF/OTF; collections excluded |
 | Unicode cmap output (opt-in) | Synthetic BMP/supplementary mappings; Great Vibes; Roboto collection; Roboto (every retained code point checked against the source outlines) | Supported: `includeUnicodeCmap: true` writes formats 4 and 12 with remapped glyph IDs; off by default |
-| Colour / bitmap tables | Synthetic reader tests; Noto Emoji COLR v1 and CBLC/CBDT subsets compared with fontTools | Reading only; colour/bitmap-aware subsetting is not implemented. Outline subsets drop these tables; bitmap-only inputs are returned whole |
+| Colour / bitmap tables | Synthetic reader tests; Reem Kufi Fun COLR v0 and Noto Emoji COLR v1 and CBLC/CBDT subsets compared with fontTools | Reading only; colour/bitmap-aware subsetting is not implemented. Outline subsets drop these tables; bitmap-only inputs are returned whole |
 | Unrecognised data | n/a | Throws `NotSupportedException` |
 
 What a subset keeps: `head`, `hhea`, `maxp`, `hmtx`, `OS/2`, `name`, hinting (`cvt `, `fpgm`, `prep`, `gasp`) and the outline tables (`glyf`/`loca` or `CFF `). `post` becomes version 3 (no glyph names, though CFF glyph names survive in the charset), and by default `cmap` is reduced to an empty table, since PDF Identity-H embedding does not use it. Layout and kerning tables (`GSUB`, `GPOS`, `GDEF`, `kern`) are dropped.
