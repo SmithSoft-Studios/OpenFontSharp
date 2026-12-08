@@ -33,6 +33,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Performance
 - Reuse captured WOFF2 bytes for decoding standard memory and file streams, avoiding an extra source copy without changing source ownership.
+- Avoid repeated accumulated-outline array copying when assembling multi-component TrueType glyphs; the one-component path and composite safety budgets remain unchanged.
 - Reduce repeated glyph-buffer copying during basic shaping of long ligature-heavy text, preserving substitution order and positioning.
 - Reduce temporary allocations in opt-in GPOS feature selection and skip constructing the GSUB glyph adapter when no `liga`/`clig` lookups are selected; shaping results are unchanged.
 - Decode TrueType simple-glyph coordinates directly into point storage, reducing temporary loading allocations without changing valid-font outlines.

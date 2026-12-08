@@ -2,6 +2,7 @@
 
 namespace OpenFontSharp.Tables.TrueType
 {
+    using System.Buffers;
     using OpenFontSharp.Tables.Others;
     using Flags = Glyf.CompositeGlyphFlags;
 
@@ -114,41 +115,117 @@ namespace OpenFontSharp.Tables.TrueType
             _reader.ReadInt16();
             _ = Utils.ReadBounds(_reader);
 
-            Glyph? result = null;
-            CompositeComponent component;
-            bool hasInstructions = false;
-            do
-            {
-                component = CompositeComponentDecoder.Read(_reader, end, _glyphs.Length);
-                hasInstructions |= Glyf.HasFlag(component.Flags, Flags.WE_HAVE_INSTRUCTIONS);
-                Glyph source = ResolveComponent(component.GlyphIndex, depth);
-                int componentDepth = _depths[component.GlyphIndex] + 1;
-                if (componentDepth > MaxCompositeDepth)
-                    throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
-                _depths[glyphIndex] = Math.Max(_depths[glyphIndex], componentDepth);
-                CheckExpansion(result, source);
-                Glyph positioned = Glyph.TtfOutlineGlyphClone(source, glyphIndex);
-                PositionComponent(result, positioned, component);
-                if (result == null)
-                    result = positioned;
-                else if (positioned.GlyphPoints!.Length != 0 || !_alignPoints || !component.IsPointAttachment)
-                    Glyph.TtfAppendGlyph(result, positioned);
-            } while (Glyf.HasFlag(component.Flags, Flags.MORE_COMPONENTS));
+            CompositeComponent component = CompositeComponentDecoder.Read(_reader, end, _glyphs.Length);
+            bool hasInstructions = Glyf.HasFlag(component.Flags, Flags.WE_HAVE_INSTRUCTIONS);
+            Glyph source = ResolveComponent(component.GlyphIndex, depth);
+            int componentDepth = _depths[component.GlyphIndex] + 1;
+            if (componentDepth > MaxCompositeDepth)
+                throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
+            _depths[glyphIndex] = Math.Max(_depths[glyphIndex], componentDepth);
+            CheckExpansion(0, 0, false, source);
 
-            if (hasInstructions)
+            if (!Glyf.HasFlag(component.Flags, Flags.MORE_COMPONENTS))
             {
-                CompositeComponentDecoder.RequireBytes(_reader, end, 2);
-                ushort count = _reader.ReadUInt16();
-                CompositeComponentDecoder.RequireBytes(_reader, end, count);
-                byte[] instructions = _reader.ReadBytes(count);
-                if (instructions.Length != count)
-                    throw new InvalidDataException("The composite glyph instructions are truncated.");
-                result!.GlyphInstructions = instructions;
+                Glyph singleResult = Glyph.TtfOutlineGlyphClone(source, glyphIndex);
+                PositionComponent(null, 0, false, singleResult, component);
+                if (hasInstructions)
+                    singleResult.GlyphInstructions = ReadCompositeInstructions(end);
+                _compositePoints += singleResult.GlyphPoints!.Length;
+                _active[glyphIndex] = false;
+                return singleResult;
             }
-            result ??= _emptyGlyph;
-            _compositePoints += result.GlyphPoints!.Length;
-            _active[glyphIndex] = false;
-            return result;
+
+            ArrayPool<CompositeComponent> componentPool = ArrayPool<CompositeComponent>.Shared;
+            CompositeComponent[] components = componentPool.Rent(4);
+            int componentCount = 0;
+            try
+            {
+                components[componentCount++] = component;
+                int pointCount = source.GlyphPoints!.Length;
+                int contourCount = source.EndPoints!.Length;
+                do
+                {
+                    component = CompositeComponentDecoder.Read(_reader, end, _glyphs.Length);
+                    hasInstructions |= Glyf.HasFlag(component.Flags, Flags.WE_HAVE_INSTRUCTIONS);
+                    source = ResolveComponent(component.GlyphIndex, depth);
+                    componentDepth = _depths[component.GlyphIndex] + 1;
+                    if (componentDepth > MaxCompositeDepth)
+                        throw new InvalidDataException("Composite glyph nesting exceeds 16 levels.");
+                    _depths[glyphIndex] = Math.Max(_depths[glyphIndex], componentDepth);
+                    CheckExpansion(pointCount, contourCount, true, source);
+                    if (componentCount == components.Length)
+                    {
+                        CompositeComponent[] larger = componentPool.Rent(checked(components.Length * 2));
+                        Array.Copy(components, larger, componentCount);
+                        componentPool.Return(components);
+                        components = larger;
+                    }
+                    components[componentCount++] = component;
+                    pointCount += source.GlyphPoints!.Length;
+                    contourCount += source.EndPoints!.Length;
+                } while (Glyf.HasFlag(component.Flags, Flags.MORE_COMPONENTS));
+
+                Glyph? result = null;
+                var combinedPoints = new GlyphPointF[pointCount];
+                var combinedEndPoints = new ushort[contourCount];
+                Bounds combinedBounds = Bounds.Zero;
+                int pointOffset = 0;
+                int contourOffset = 0;
+                for (int i = 0; i < componentCount; i++)
+                {
+                    component = components[i];
+                    source = ResolveComponent(component.GlyphIndex, depth);
+                    Glyph positioned = Glyph.TtfOutlineGlyphClone(source, glyphIndex);
+                    PositionComponent(combinedPoints, pointOffset, result != null, positioned, component);
+                    bool omitEmptyAttachment = result != null && _alignPoints &&
+                        component.IsPointAttachment && positioned.GlyphPoints!.Length == 0;
+                    if (result == null)
+                    {
+                        result = positioned;
+                        combinedBounds = positioned.Bounds;
+                    }
+                    else if (!omitEmptyAttachment)
+                    {
+                        combinedBounds = UnionBounds(combinedBounds, positioned.Bounds);
+                    }
+
+                    if (!omitEmptyAttachment)
+                    {
+                        GlyphPointF[] positionedPoints = positioned.GlyphPoints!;
+                        positionedPoints.CopyTo(combinedPoints, pointOffset);
+                        pointOffset += positionedPoints.Length;
+
+                        ushort[] positionedEndPoints = positioned.EndPoints!;
+                        int endpointOffset = contourOffset == 0 ? 0 : combinedEndPoints[contourOffset - 1] + 1;
+                        for (int j = 0; j < positionedEndPoints.Length; j++)
+                            combinedEndPoints[contourOffset + j] = (ushort)(positionedEndPoints[j] + endpointOffset);
+                        contourOffset += positionedEndPoints.Length;
+                    }
+                }
+
+                if (hasInstructions)
+                    result!.GlyphInstructions = ReadCompositeInstructions(end);
+                Glyph finalResult = result ?? _emptyGlyph;
+                Glyph.TtfSetOutline(finalResult, combinedPoints, combinedEndPoints, combinedBounds);
+                _compositePoints += finalResult.GlyphPoints!.Length;
+                _active[glyphIndex] = false;
+                return finalResult;
+            }
+            finally
+            {
+                componentPool.Return(components);
+            }
+        }
+
+        byte[] ReadCompositeInstructions(long end)
+        {
+            CompositeComponentDecoder.RequireBytes(_reader, end, 2);
+            ushort count = _reader.ReadUInt16();
+            CompositeComponentDecoder.RequireBytes(_reader, end, count);
+            byte[] instructions = _reader.ReadBytes(count);
+            if (instructions.Length != count)
+                throw new InvalidDataException("The composite glyph instructions are truncated.");
+            return instructions;
         }
 
         Glyph ResolveComponent(ushort glyphIndex, int depth)
@@ -162,24 +239,23 @@ namespace OpenFontSharp.Tables.TrueType
             return component;
         }
 
-        void CheckExpansion(Glyph? accumulated, Glyph source)
+        void CheckExpansion(int previousPoints, int previousContours, bool hasAccumulated, Glyph source)
         {
             int points = source.GlyphPoints!.Length;
             int contours = source.EndPoints!.Length;
-            int previousPoints = accumulated?.GlyphPoints!.Length ?? 0;
-            int previousContours = accumulated?.EndPoints!.Length ?? 0;
             if (points > ushort.MaxValue - previousPoints || contours > ushort.MaxValue - previousContours ||
                 _compositePoints + previousPoints + points > MaxExpandedPoints)
                 throw new InvalidDataException("Composite glyph expansion exceeds the point or contour limit.");
             int pointSize = System.Runtime.CompilerServices.Unsafe.SizeOf<GlyphPointF>();
             _workBytes += 128L + points * (long)pointSize + contours * 2L + (source.GlyphInstructions?.Length ?? 0);
-            if (accumulated != null)
+            if (hasAccumulated)
                 _workBytes += (previousPoints + points) * (long)pointSize + (previousContours + contours) * 2L;
             if (_workBytes > MaxCompositeWorkBytes)
                 throw new InvalidDataException("Composite glyph expansion exceeds the font work limit.");
         }
 
-        void PositionComponent(Glyph? accumulated, Glyph child, CompositeComponent component)
+        void PositionComponent(GlyphPointF[]? accumulatedPoints, int accumulatedPointCount,
+            bool hasAccumulated, Glyph child, CompositeComponent component)
         {
             if (!component.IsPointAttachment)
             {
@@ -192,13 +268,13 @@ namespace OpenFontSharp.Tables.TrueType
             }
             if (!_alignPoints)
                 return;
-            if (accumulated == null)
+            if (!hasAccumulated)
                 throw new InvalidDataException("The first composite component must use an XY offset.");
-            GlyphPointF[] parentPoints = accumulated.GlyphPoints!;
+            GlyphPointF[] parentPoints = accumulatedPoints!;
             GlyphPointF[] childPoints = child.GlyphPoints!;
-            if ((uint)component.Argument1 >= (uint)parentPoints.Length)
+            if ((uint)component.Argument1 >= (uint)accumulatedPointCount)
             {
-                if (component.Argument1 >= parentPoints.Length && component.Argument1 - parentPoints.Length < 4)
+                if (component.Argument1 >= accumulatedPointCount && component.Argument1 - accumulatedPointCount < 4)
                     throw new OpenFontNotSupportedException("Composite attachment to a parent phantom point is not supported.");
                 throw new InvalidDataException("Composite attachment point is out of range.");
             }
@@ -225,6 +301,10 @@ namespace OpenFontSharp.Tables.TrueType
             }
             OffsetAttachedGlyph(child, parent.X - childX, parent.Y - childY);
         }
+
+        static Bounds UnionBounds(Bounds first, Bounds second)
+            => new((short)Math.Min(first.XMin, second.XMin), (short)Math.Min(first.YMin, second.YMin),
+                (short)Math.Max(first.XMax, second.XMax), (short)Math.Max(first.YMax, second.YMax));
 
         static void Transform(Glyph glyph, CompositeComponent component)
             => Glyph.TtfTransformWith2x2Matrix(glyph, component.M00, component.M01, component.M10, component.M11);
