@@ -61,7 +61,7 @@ After loading and publishing a typeface, concurrent glyph and glyph-name lookups
 
 `TextMeasurer.MeasureWidth(Typeface, ...)` maps Unicode runes but does not apply kerning or shaping. Prefer this overload for real fonts: the legacy `FontInfo` overload indexes its width array directly by UTF-16 character value, not by a `cmap` lookup. `FontInfo.GlyphWidths` produced by `FontLoader` is indexed by glyph ID, so that overload is not a general-purpose measurement path for loaded fonts.
 
-Many truncated or malformed font inputs are reported as `InvalidDataException`, but validation is not exhaustive; simple-glyph record boundaries have a known gap. The reader bounds collection and cmap counts before allocation; SVG documents are limited to 64 MiB. Unsupported GSUB operations report `OpenFontNotSupportedException`.
+Many truncated or malformed font inputs are reported as `InvalidDataException`, but validation is not exhaustive. TrueType simple-glyph reads are bounded by their `loca` records; the reader also bounds collection and cmap counts before allocation, and SVG documents are limited to 64 MiB. Unsupported GSUB operations report `OpenFontNotSupportedException`.
 
 Cyclic or out-of-range TrueType composite references and truncated component records are rejected. Composite nesting and expansion have resource limits; see [compatibility notes](docs/COMPATIBILITY.md#malformed-input-and-parser-limits).
 
