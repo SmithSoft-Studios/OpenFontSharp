@@ -71,14 +71,12 @@ namespace OpenFontSharp.Tables.Variations
 
             long beginAt = reader.BaseStream.Position;
 
+            long tableEnd = beginAt + TableLength;
+            RequireRange(beginAt, 20, tableEnd);
             ushort majorVersion = reader.ReadUInt16();
             ushort minorVersion = reader.ReadUInt16();
-#if DEBUG
-            if (majorVersion != 1 && minorVersion != 0)
-            {
-                //WARN
-            }
-#endif
+            if (majorVersion != 1 || minorVersion != 0)
+                throw new InvalidDataException("Unsupported gvar table version.");
 
             axisCount = reader.ReadUInt16(); //This must be the same number as axisCount in the 'fvar' table
 
@@ -87,12 +85,18 @@ namespace OpenFontSharp.Tables.Variations
             ushort glyphCount = reader.ReadUInt16();
             ushort flags = reader.ReadUInt16();
             uint glyphVariationDataArrayOffset = reader.ReadUInt32();
+            if ((flags & ~1) != 0)
+                throw new InvalidDataException("Invalid gvar offset format flags.");
 
+            int offsetCount = glyphCount + 1;
+            long offsetArrayStart = reader.BaseStream.Position;
+            ulong offsetArrayLength = (ulong)offsetCount * ((flags & 1) == 0 ? 2UL : 4UL);
+            RequireRange(offsetArrayStart, offsetArrayLength, tableEnd);
             uint[] glyphVariationDataOffsets;
             if ((flags & 0x1) == 0)
             {
                 //bit 0 is clear-> use Offset16
-                glyphVariationDataOffsets = reader.ReadUInt16ArrayAsUInt32Array(glyphCount);
+                glyphVariationDataOffsets = reader.ReadUInt16ArrayAsUInt32Array(offsetCount);
                 //
                 //***If the short format (Offset16) is used for offsets, 
                 //the value stored is the offset divided by 2.
@@ -107,25 +111,124 @@ namespace OpenFontSharp.Tables.Variations
             else
             {
                 //Offset32
-                glyphVariationDataOffsets = reader.ReadUInt32Array(glyphCount);
+                glyphVariationDataOffsets = reader.ReadUInt32Array(offsetCount);
             }
 
-            reader.BaseStream.Position = beginAt + sharedTuplesOffset;
-            ReadSharedTupleArray(reader, sharedTupleCount);
-
-
-            //GlyphVariationData array ... 
-            long glyphVariableData_startAt = beginAt + glyphVariationDataArrayOffset;
-            reader.BaseStream.Position = glyphVariableData_startAt;
-
-            _glyphVarDataArr = new GlyphVariableData[glyphVariationDataOffsets.Length];
-
-            for (int i = 0; i < glyphVariationDataOffsets.Length; ++i)
+            ulong offsetArrayEnd = (ulong)(reader.BaseStream.Position - beginAt);
+            if (glyphVariationDataArrayOffset < offsetArrayEnd ||
+                glyphVariationDataArrayOffset > TableLength)
+                throw new InvalidDataException("Invalid gvar glyph variation data offset.");
+            ulong sharedTupleEnd = sharedTuplesOffset;
+            if (sharedTupleCount != 0)
             {
-                reader.BaseStream.Position = glyphVariableData_startAt + glyphVariationDataOffsets[i];
-                _glyphVarDataArr[i] = ReadGlyphVariationData(reader);
+                ulong sharedTupleLength = (ulong)sharedTupleCount * axisCount * 2;
+                sharedTupleEnd += sharedTupleLength;
+                if (sharedTuplesOffset < offsetArrayEnd ||
+                    sharedTupleEnd > glyphVariationDataArrayOffset)
+                    throw new InvalidDataException("Invalid gvar shared tuple range.");
+                reader.BaseStream.Position = beginAt + sharedTuplesOffset;
+                ReadSharedTupleArray(reader, sharedTupleCount);
+            }
+            else
+                _sharedTuples = Array.Empty<TupleRecord>();
+
+            if (glyphVariationDataOffsets[0] != 0)
+                throw new InvalidDataException("The first gvar glyph variation offset must be zero.");
+            uint previousOffset = 0;
+            ulong variationDataLength = TableLength - glyphVariationDataArrayOffset;
+            for (int i = 0; i < glyphVariationDataOffsets.Length; i++)
+            {
+                uint offset = glyphVariationDataOffsets[i];
+                if (offset < previousOffset || offset > variationDataLength)
+                    throw new InvalidDataException("Invalid gvar glyph variation offsets.");
+                previousOffset = offset;
             }
 
+            long glyphVariableData_startAt = beginAt + glyphVariationDataArrayOffset;
+            _glyphVarDataArr = new GlyphVariableData[glyphCount];
+            for (int i = 0; i < glyphCount; ++i)
+            {
+                uint start = glyphVariationDataOffsets[i];
+                uint end = glyphVariationDataOffsets[i + 1];
+                if (start == end)
+                {
+                    _glyphVarDataArr[i] = new GlyphVariableData
+                    {
+                        tupleHeaders = Array.Empty<TupleVariationHeader>()
+                    };
+                    continue;
+                }
+
+                using var glyphStream = new BoundedStream(
+                    reader.BaseStream, glyphVariableData_startAt + start, end - start);
+                using var glyphReader = new ByteOrderSwappingBinaryReader(glyphStream);
+                _glyphVarDataArr[i] = ReadGlyphVariationData(glyphReader);
+            }
+        }
+
+        private static void RequireRange(long start, ulong length, long end)
+        {
+            if (start < 0 || start > end || length > (ulong)(end - start))
+                throw new InvalidDataException("A gvar data range is outside its table.");
+        }
+
+        private sealed class BoundedStream(Stream source, long start, long length) : Stream
+        {
+            private long _position;
+
+            public override bool CanRead => source.CanRead;
+            public override bool CanSeek => source.CanSeek;
+            public override bool CanWrite => false;
+            public override long Length => length;
+            public override long Position
+            {
+                get => _position;
+                set
+                {
+                    if (value < 0 || value > length)
+                        throw new InvalidDataException("A gvar glyph variation read exceeded its declared range.");
+                    _position = value;
+                }
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) =>
+                Read(buffer.AsSpan(offset, count));
+
+            public override int Read(Span<byte> buffer)
+            {
+                int count = (int)Math.Min(buffer.Length, length - _position);
+                if (count == 0) return 0;
+                source.Position = start + _position;
+                int read = source.Read(buffer[..count]);
+                _position += read;
+                return read;
+            }
+
+            public override int ReadByte()
+            {
+                if (_position >= length) return -1;
+                source.Position = start + _position;
+                int value = source.ReadByte();
+                if (value >= 0) _position++;
+                return value;
+            }
+
+            public override long Seek(long offset, SeekOrigin origin)
+            {
+                long position = origin switch
+                {
+                    SeekOrigin.Begin => offset,
+                    SeekOrigin.Current => _position + offset,
+                    SeekOrigin.End => length + offset,
+                    _ => throw new ArgumentOutOfRangeException(nameof(origin))
+                };
+                Position = position;
+                return position;
+            }
+
+            public override void Flush() { }
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
         void ReadSharedTupleArray(BinaryReader reader, ushort sharedTupleCount)
         {
@@ -169,9 +272,9 @@ namespace OpenFontSharp.Tables.Variations
         }
 
 
-        static void ReadPackedPoints(BinaryReader reader, List<ushort> packPoints)
+        static void ReadPackedPoints(BinaryReader reader, List<ushort> packPoints, long end)
         {
-            byte b0 = reader.ReadByte();
+            byte b0 = ReadByte(reader, end);
             if (b0 == 0)
             {
                 //If the first byte is 0, then a second count byte is not used. 
@@ -183,7 +286,7 @@ namespace OpenFontSharp.Tables.Variations
                 //If the first byte is non-zero and the high bit is clear (value is 1 to 127), 
                 //then a second count byte is not used. 
                 //The point count is equal to the value of the first byte. 
-                ReadPackedPoints(reader, b0, packPoints);
+                ReadPackedPoints(reader, b0, packPoints, end);
             }
             else
             {
@@ -194,11 +297,11 @@ namespace OpenFontSharp.Tables.Variations
                 //If the count does not fit in 7 bits, then the count is stored in the first two bytes with the high bit of the first byte set as a flag 
                 //that is not part of the count — the count uses 15 bits.
 
-                byte b1 = reader.ReadByte();
-                ReadPackedPoints(reader, ((b0 & 0x7F) << 8) | b1, packPoints);
+                byte b1 = ReadByte(reader, end);
+                ReadPackedPoints(reader, ((b0 & 0x7F) << 8) | b1, packPoints, end);
             }
         }
-        static void ReadPackedPoints(BinaryReader reader, int point_count, List<ushort> packPoints)
+        static void ReadPackedPoints(BinaryReader reader, int point_count, List<ushort> packPoints, long end)
         {
 
             int point_read = 0;
@@ -213,7 +316,7 @@ namespace OpenFontSharp.Tables.Variations
                 //The low 7 bits specify the number of elements in the run minus 1.
                 //The format of the control byte is as follows:
 
-                byte controlByte = reader.ReadByte();
+                byte controlByte = ReadByte(reader, end);
 
                 //Mask 	Name 	                Description
                 //0x80 	POINTS_ARE_WORDS 	    Flag indicating the data type used for point numbers in this run.
@@ -232,7 +335,7 @@ namespace OpenFontSharp.Tables.Variations
                     for (int i = 0; i < point_run_count; ++i)
                     {
                         point_read++;
-                        packPoints.Add(reader.ReadUInt16());
+                        packPoints.Add(ReadUInt16(reader, end));
                     }
                 }
                 else
@@ -240,7 +343,7 @@ namespace OpenFontSharp.Tables.Variations
                     for (int i = 0; i < point_run_count; ++i)
                     {
                         point_read++;
-                        packPoints.Add(reader.ReadByte());
+                        packPoints.Add(ReadByte(reader, end));
                     }
                 }
             }
@@ -266,6 +369,9 @@ namespace OpenFontSharp.Tables.Variations
             GlyphVariableData glyphVarData = new GlyphVariableData();
 
             long beginAt = reader.BaseStream.Position;
+            long glyphDataEnd = reader.BaseStream.Length;
+            if (glyphDataEnd < 4)
+                throw new InvalidDataException("A gvar glyph variation record is truncated.");
             ushort tupleVariationCount = reader.ReadUInt16();
             ushort dataOffset = reader.ReadUInt16();
 
@@ -281,7 +387,11 @@ namespace OpenFontSharp.Tables.Variations
             //0x0FFF 	COUNT_MASK 	        Mask for the low bits to give the number of tuple variation tables.            
 
 
+            if ((tupleVariationCount & 0x7000) != 0)
+                throw new InvalidDataException("Reserved gvar tuple variation flags are set.");
             int tupleCount = tupleVariationCount & 0xFFF;//low 12 bits are the number of tuple variation tables for this glyph
+            if (tupleCount > (glyphDataEnd - 4) / 4)
+                throw new InvalidDataException("The gvar tuple headers exceed their glyph record.");
 
             TupleVariationHeader[] tupleHaders = new TupleVariationHeader[tupleCount];
             glyphVarData.tupleHeaders = tupleHaders;
@@ -293,6 +403,9 @@ namespace OpenFontSharp.Tables.Variations
 
             //read glyph serialized data (https://docs.microsoft.com/en-gb/typography/opentype/spec/otvarcommonformats#serialized-data)
 
+            long tupleHeadersEnd = reader.BaseStream.Position;
+            if (dataOffset < tupleHeadersEnd - beginAt || dataOffset > glyphDataEnd)
+                throw new InvalidDataException("Invalid gvar serialized data offset.");
             reader.BaseStream.Position = beginAt + dataOffset;
             //
             //If the sharedPointNumbers flag is set,
@@ -324,7 +437,7 @@ namespace OpenFontSharp.Tables.Variations
                 //The count bytes are processed as follows: 
 
                 glyphVarData._sharedPoints = new List<ushort>();
-                ReadPackedPoints(reader, glyphVarData._sharedPoints);
+                ReadPackedPoints(reader, glyphVarData._sharedPoints, glyphDataEnd);
             }
 
             for (int i = 0; i < tupleCount; ++i)
@@ -333,20 +446,15 @@ namespace OpenFontSharp.Tables.Variations
 
                 ushort dataSize = header.variableDataSize;
                 long expect_endAt = reader.BaseStream.Position + dataSize;
-
-#if DEBUG
-                if (expect_endAt > reader.BaseStream.Length)
-                {
-
-                }
-#endif
+                if (expect_endAt > glyphDataEnd)
+                    throw new InvalidDataException("The gvar tuple data exceeds its glyph record.");
                 //The variationDataSize value indicates the size of serialized data for the given tuple variation table that is contained in the serialized data. 
                 //It does not include the size of the TupleVariationHeader.
 
                 if ((header.flags & ((int)TupleIndexFormat.PRIVATE_POINT_NUMBERS >> 12)) == ((int)TupleIndexFormat.PRIVATE_POINT_NUMBERS) >> 12)
                 {
                     List<ushort> privatePoints = new List<ushort>();
-                    ReadPackedPoints(reader, privatePoints);
+                    ReadPackedPoints(reader, privatePoints, expect_endAt);
                     header.PrivatePoints = privatePoints.ToArray();
                 }
                 else if (header.flags != 0)
@@ -385,6 +493,7 @@ namespace OpenFontSharp.Tables.Variations
                         //the run contains 16 - bit signed deltas(int16);
                         //if clear, the run contains 8 - bit signed deltas(int8).
 
+                        RequireRange(reader.BaseStream.Position, (ulong)number_in_run * 2, expect_endAt);
                         for (int nn = 0; nn < number_in_run; ++nn)
                         {
                             packedDeltasXY.Add(reader.ReadInt16());
@@ -392,6 +501,7 @@ namespace OpenFontSharp.Tables.Variations
                     }
                     else if (flags01 == 0)
                     {
+                        RequireRange(reader.BaseStream.Position, (ulong)number_in_run, expect_endAt);
                         for (int nn = 0; nn < number_in_run; ++nn)
                         {
                             packedDeltasXY.Add(reader.ReadByte());
@@ -399,27 +509,30 @@ namespace OpenFontSharp.Tables.Variations
                     }
                     else
                     {
-
+                        throw new InvalidDataException("Invalid gvar packed delta run flags.");
                     }
                 }
+                if (reader.BaseStream.Position != expect_endAt)
+                    throw new InvalidDataException("The gvar tuple data size does not match its payload.");
                 //---
                 header.PackedDeltasXY = packedDeltasXY.ToArray();
 
-#if DEBUG
-                //ensure!
-                if ((packedDeltasXY.Count % 2) != 0)
-                {
-                    System.Diagnostics.Debugger.Break();
-                }
-                //ensure!
-                if (reader.BaseStream.Position != expect_endAt)
-                {
-                    System.Diagnostics.Debugger.Break();
-                }
-#endif
             }
 
             return glyphVarData;
+        }
+
+        private static byte ReadByte(BinaryReader reader, long end)
+        {
+            if (reader.BaseStream.Position >= end)
+                throw new InvalidDataException("Packed gvar points exceed their declared range.");
+            return reader.ReadByte();
+        }
+
+        private static ushort ReadUInt16(BinaryReader reader, long end)
+        {
+            RequireRange(reader.BaseStream.Position, 2, end);
+            return reader.ReadUInt16();
         }
     }
 }
