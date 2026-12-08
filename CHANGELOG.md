@@ -5,6 +5,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ## [Unreleased]
 
 ### Added
+- Add an optional `--truetype-loading` benchmark mode that isolates real-font glyph loading from advanced-layout table parsing.
 - A licensed real-font-derived COLR v0/CPAL fixture with fontTools comparisons, including layer order, foreground color, palette and subset interactions.
 - Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.
 - Real OFL-licensed Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets with independent-reference tests.
