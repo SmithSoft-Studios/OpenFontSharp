@@ -59,7 +59,7 @@ TrueType simple-glyph coordinates are decoded into their final point storage wit
 
 Opt-in GPOS shaping avoids per-call hash sets when selecting feature lookups; measured allocation changes and workload limitations are recorded in the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
 
-Use the benchmark's `--shaping-scaling` mode to compare plain and ligature-heavy text at multiple lengths with GPOS enabled and disabled; it also checks that GPOS does not change shaped glyph IDs.
+The shaper reuses its initial glyph buffer as the returned glyph array when substitutions do not change its length, reducing allocations for plain text. Use the benchmark's `--shaping-scaling` mode to compare plain and ligature-heavy text at multiple lengths with GPOS enabled and disabled; it also checks that GPOS does not change shaped glyph IDs.
 
 Use the benchmark's `--source-retention` mode to compare load allocations and retained heap with source retention enabled or disabled.
 

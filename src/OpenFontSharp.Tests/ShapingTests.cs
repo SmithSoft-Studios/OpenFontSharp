@@ -79,10 +79,11 @@ public class ShapingTests
     public void GlyphSubstitutionBufferMatchesListForMixedEdits()
     {
         var type = typeof(BasicLatinShaper).GetNestedType("GlyphListAdapter", BindingFlags.NonPublic)!;
-        var original = Enumerable.Range(0, 40).Select(i => (ushort)i).ToList();
+        var original = Enumerable.Range(0, 40).Select(i => (ushort)i).ToArray();
         var expected = original.ToList();
         var actual = (IGlyphIndexList)Activator.CreateInstance(type, original)!;
         var compact = type.GetMethod("Compact")!;
+        var getBuffer = type.GetMethod("CompactAndGetBuffer")!;
         var random = new Random(7341);
         for (int step = 0; step < 1000; step++)
         {
@@ -117,15 +118,27 @@ public class ShapingTests
             if (step % 71 == 0)
             {
                 compact.Invoke(actual, null);
-                Assert.Equal(expected, original);
+                Assert.Equal(expected, (ushort[])getBuffer.Invoke(actual, null)!);
             }
         }
         compact.Invoke(actual, null);
-        Assert.Equal(expected, original);
+        Assert.Equal(expected, (ushort[])getBuffer.Invoke(actual, null)!);
         Assert.Throws<ArgumentOutOfRangeException>(() => actual[-1]);
         Assert.Throws<ArgumentOutOfRangeException>(() => actual[actual.Count]);
         Assert.Throws<ArgumentOutOfRangeException>(() => actual.Replace(0, -1, 0));
         Assert.Throws<ArgumentException>(() => actual.Replace(0, actual.Count + 1, 0));
+    }
+
+    [Fact]
+    public void GlyphSubstitutionBufferReusesUnchangedGlyphArray()
+    {
+        var type = typeof(BasicLatinShaper).GetNestedType("GlyphListAdapter", BindingFlags.NonPublic)!;
+        var glyphs = new ushort[] { 1, 2, 3 };
+        var actual = Activator.CreateInstance(type, glyphs)!;
+
+        var result = (ushort[])type.GetMethod("CompactAndGetBuffer")!.Invoke(actual, null)!;
+
+        Assert.Same(glyphs, result);
     }
 
     [Fact]
