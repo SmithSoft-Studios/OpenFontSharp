@@ -21,6 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Reject malformed CFF `rmoveto` operand counts when evaluated in both Debug and Release instead of accepting them in Release.
 - Reject loaded sfnt tables whose declared offset or length extends beyond the source stream with `InvalidDataException`, before seeking.
 - Read the complete `gvar` glyph-offset array, including its terminal entry, accept empty glyph variation ranges, and reject offsets or tuple payloads outside their declared table and glyph boundaries.
+- Capture source bytes for seekable streams other than exact `MemoryStream` instances, when reported length is up to 64 MiB, into a single detached buffer; this reduces allocations for wrappers such as `BufferedStream` while preserving fallback for unavailable or changing lengths.
 - Read composite glyph instructions when any component sets `WE_HAVE_INSTRUCTIONS`, including in default mode; truncated instruction streams are rejected.
 - Reject cyclic, out-of-range, truncated, or excessively expanded TrueType composite glyphs with `InvalidDataException`; nesting and resource limits also apply to otherwise valid fonts.
 - Bound cmap formats 0, 6, 12 and 14 to their declared tables; reject invalid format-12 ranges and excessive, duplicate or out-of-range format-14 records with `InvalidDataException`. Valid lookup behavior is unchanged.

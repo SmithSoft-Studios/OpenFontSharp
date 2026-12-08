@@ -27,11 +27,17 @@ foreach (string path in paths)
     byte[] bytes = File.ReadAllBytes(path);
     Typeface Load() => new OpenFontReader().Read(new MemoryStream(bytes))
         ?? throw new InvalidDataException("Font failed to load.");
+    Typeface LoadBuffered() => new OpenFontReader().Read(new BufferedStream(new MemoryStream(bytes)))
+        ?? throw new InvalidDataException("Font failed to load.");
     Typeface LoadWithoutAdvancedLayout() => new OpenFontReader().ReadWithOptions(
         new MemoryStream(bytes),
         new FontReadOptions { SkipTableGroups = FontTableGroups.AdvancedLayout })
         ?? throw new InvalidDataException("Font failed to load.");
     var face = Load();
+    var bufferedFace = LoadBuffered();
+    if (bufferedFace.GlyphCount != face.GlyphCount ||
+        bufferedFace.GetGlyphIndex('A') != face.GetGlyphIndex('A'))
+        throw new InvalidDataException("Buffered-stream load changed the typeface.");
     var shaped = BasicLatinShaper.Shape(face, text, options);
     if (shaped.GlyphIds.Length == 0 || shaped.Advances.Length != shaped.GlyphIds.Length)
         throw new InvalidDataException("Unexpected shaping result.");
@@ -41,6 +47,7 @@ foreach (string path in paths)
         throw new InvalidDataException("Unexpected empty subset.");
     Console.WriteLine($"\n{Path.GetFileName(path)} ({bytes.Length} bytes, {face.GlyphCount} glyphs)");
     Measure("load/full", 30, () => Load());
+    Measure("load/buffered-memory-stream", 30, () => LoadBuffered());
     Measure("load/no-advanced-layout", 30, () => LoadWithoutAdvancedLayout());
     Measure("shape", 1000, () => BasicLatinShaper.Shape(face, text, options));
     if (longShaping)
@@ -57,6 +64,7 @@ foreach (string path in paths)
     MeasureRetained("full", Load);
     MeasureRetained("no-advanced-layout", LoadWithoutAdvancedLayout);
     GC.KeepAlive(face);
+    GC.KeepAlive(bufferedFace);
     GC.KeepAlive(shaped);
     GC.KeepAlive(subset);
 }

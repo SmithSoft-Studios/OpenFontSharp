@@ -317,16 +317,25 @@ namespace OpenFontSharp
                 {
                     all = ((MemoryStream)stream).ToArray();
                 }
-                else if (stream.GetType() == typeof(FileStream))
-                {
-                    long length = stream.Length;
-                    all = length <= 64 * 1024 * 1024
-                        ? CaptureFileBytes(stream, (int)length)
-                        : CopyOriginalBytes(stream);
-                }
                 else
                 {
-                    all = CopyOriginalBytes(stream);
+                    long length = -1;
+                    try
+                    {
+                        length = stream.Length;
+                    }
+                    catch (NotSupportedException)
+                    {
+                        length = -1;
+                    }
+                    catch (IOException)
+                    {
+                        length = -1;
+                    }
+
+                    all = length is >= 0 and <= 64 * 1024 * 1024
+                        ? CaptureKnownLengthBytes(stream, (int)length)
+                        : CopyOriginalBytes(stream);
                 }
 
                 if (streamStartOffset <= 0)
@@ -347,7 +356,7 @@ namespace OpenFontSharp
             }
         }
 
-        private static byte[] CaptureFileBytes(Stream stream, int length)
+        private static byte[] CaptureKnownLengthBytes(Stream stream, int length)
         {
             byte[] all = new byte[length];
             int count = 0;
