@@ -5,6 +5,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ## [Unreleased]
 
 ### Added
+- An optional Docker-isolated deterministic font-input smoke harness for reader, subsetting, WOFF/WOFF2 and variable-instance paths; it is not coverage-guided fuzzing.
 - Opt-in `FontReadOptions.AlignCompositePoints` aligns TrueType components using child outline or phantom points; default reads retain their prior behavior. Parent phantom references remain unsupported; child vertical phantoms require loaded vertical metrics.
 - Reduced TrueType subsets produced from a typeface read with composite alignment preserve and remap loaded vertical metrics. Raw-byte and default typeface subsetting retain their previous behavior.
 - A licensed real-font format-14 cmap fixture and independent-reference tests for default and non-default variation sequences.
@@ -12,6 +13,8 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Reject malformed CFF `rmoveto` operand counts when evaluated in both Debug and Release instead of accepting them in Release.
+- Reject loaded sfnt tables whose declared offset or length extends beyond the source stream with `InvalidDataException`, before seeking.
 - Read composite glyph instructions when any component sets `WE_HAVE_INSTRUCTIONS`, including in default mode; truncated instruction streams are rejected.
 - Reject cyclic, out-of-range, truncated, or excessively expanded TrueType composite glyphs with `InvalidDataException`; nesting and resource limits also apply to otherwise valid fonts.
 - Bound cmap formats 0, 6, 12 and 14 to their declared tables; reject invalid format-12 ranges and excessive, duplicate or out-of-range format-14 records with `InvalidDataException`. Valid lookup behavior is unchanged.

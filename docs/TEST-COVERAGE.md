@@ -4,12 +4,31 @@ This matrix maps the public features and recent fixes to the tests that exercise
 “Synthetic” means hand-built or mutated test data; “real font” names a committed fixture.
 Independent references are called out separately from the library's own reader.
 
+## Isolated font-input smoke campaign
+
+`tools\OpenFontSharp.FuzzSmoke` is an optional deterministic mutation harness, not a coverage-guided fuzzer or a guarantee of safe handling of untrusted fonts. It uses bundled Apache-2.0 Roboto and SIL OFL 1.1 Great Vibes and Shantell Sans, with unmodified seed controls before the mutations. It exercises reader alignment on/off, CFF outline evaluation, byte and typeface subsetting, WOFF, WOFF2 conversion and variable-axis subsetting. The limited mutations include truncation, byte flips, selected sfnt table offsets and lengths, and a Roboto composite cycle; they do not cover every table or glyph. Accepted inputs are not independently validated by the harness. Separate repository tests use fontTools reference outputs for valid font operations.
+
+The supervisor requires Docker with Linux containers, cgroup v2 for its isolation self-test, and a locally available `mcr.microsoft.com/dotnet/runtime:10.0` image. It does not pull images. From the repository root in PowerShell:
+
+```powershell
+dotnet run --project tools\OpenFontSharp.FuzzSmoke -c Release -- --self-test src\OpenFontSharp.Tests\Resources\Fonts
+dotnet run --project tools\OpenFontSharp.FuzzSmoke -c Release -- src\OpenFontSharp.Tests\Resources\Fonts
+```
+
+Use the platform's path separators on other systems. Run the self-test before the campaign: it verifies timeout, process crash and container OOM detection. Each case uses a separate read-only, network-disabled container with a 1 GiB memory limit, one CPU, a 64-process limit and a 20-second watchdog. These are provisional budgets, not library limits. The log records the image ID, seed SHA-256, target, mutation, configuration and runtime; `--case <target> <seed> <mutation> <fonts>` replays a logged case. Unexpected exceptions, timeouts, process exits, OOMs and infrastructure errors fail the run; accepted malformed input is not automatically a failure.
+
+The controls and campaign have been exercised with Docker Desktop Linux containers on Windows; native Linux and macOS hosts, other Docker configurations, larger seeds and CI integration have not been validated. If container creation times out, the tool reports its generated name for inspection; do not remove unrelated containers.
+
+On Windows with Docker Desktop Linux containers and .NET 10.0.15, the 78-case campaign took approximately 48 seconds in Debug and 49 seconds in Release; all baselines and isolation controls completed, with no findings after the fixes. Debug eagerly evaluates CFF bounds during reading and rejected the mutated Great Vibes case that Release reading accepted; explicit CFF evaluation rejected it in both configurations. fontTools 4.60.2 drew all 447 glyphs of the unmodified Great Vibes font and the mutated font; the latter changed the Uacute outline. That independent reader did not reject the mutation, so its acceptance is not evidence that the malformed program is valid.
+
 ## Reading and conversion
 
 | Capability | Tests and evidence | Failure-path evidence |
 |---|---|---|
 | TrueType reading and previews | `OpenFontReaderTests.Read_RobotoTtf_ReturnsTypefaceWithMetrics`, `ReadPreview_RobotoTtf_ReturnsAllFonts`; real Roboto (Apache-2.0) | No general malformed-sfnt reader matrix |
 | TrueType composite safety | `CompositeGlyphSafetyTests`: invalid references, cycles, nested/shared components, truncation and expansion limits; `Woff2RealFixtureTests.RealRobotoWoff2_ConvertsToTheSameGlyphsAsTheTtf` compares real Roboto to fontTools | Other `glyf` malformed-input cases are not exhaustive |
+| Table range safety | `FuzzSmokeTests.StructuredMutationsProduceRejectedRobotoInputs` uses Roboto (Apache-2.0) with out-of-range `glyf` offsets and lengths | Checks apply when standard sfnt tables are loaded; the smoke campaign is not exhaustive |
+| CFF move operand safety | `FuzzSmokeTests.CffMoveWithInvalidOperandsIsRejectedInEveryConfiguration` mutates Great Vibes (OFL-1.1) | Other Type 2 operator operand counts are not exhaustively checked |
 | Point-attached components | `PointAttachedCompositeTests`: opt-in outline and child-phantom alignment, transformed and nested metric sources, vertical metrics, subsetting/restore, early instruction flags and modified Roboto reference | No naturally point-attached real-font fixture; parent phantom, hinted and variable-instance attachment remain unsupported |
 | Name-keyed CFF reading | `OpenFontReaderTests.Read_GreatVibesOtf_ReturnsTypeface`, `NullableContractTests.CffGlyph_HasCffDataButNoTrueTypeArrays`; real Great Vibes (OFL-1.1) | No general malformed-CFF reader matrix |
 | CID-keyed CFF reading and subsetting | `RealCidCffSubsetTests.SourceHanCidFont_SubsetsOutlinesCidsWidthsAndGlyphCountAgainstFontToolsReference`; real Source Han Sans JP subset (OFL-1.1) | `SourceHanCidFont_InvalidFormat0FontDictReferenceThrowsInvalidData`; synthetic format 0/3 builder tests are in `CffSubsetBuilderTests` |

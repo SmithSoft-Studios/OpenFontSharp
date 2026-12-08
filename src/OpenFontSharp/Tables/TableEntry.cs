@@ -38,6 +38,9 @@ namespace OpenFontSharp.Tables
 
         internal void LoadDataFrom(BinaryReader reader)
         {
+            long streamLength = reader.BaseStream.Length;
+            if (Header.Offset > streamLength || Header.Length > streamLength - Header.Offset)
+                throw new InvalidDataException($"Table '{Name}' lies outside the font stream.");
             //ensure that we always start at the correct offset***
             reader.BaseStream.Seek(this.Header.Offset, SeekOrigin.Begin);
             ReadContentFrom(reader);
