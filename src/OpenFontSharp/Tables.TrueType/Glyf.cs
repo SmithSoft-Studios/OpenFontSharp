@@ -136,7 +136,7 @@ namespace OpenFontSharp.Tables.TrueType
             return result;
         }
 
-        static short[] ReadCoordinates(BinaryReader input, int pointCount, SimpleGlyphFlag[] flags, SimpleGlyphFlag isByte, SimpleGlyphFlag signOrSame)
+        static void ReadCoordinates(BinaryReader input, GlyphPointF[] points, SimpleGlyphFlag[] flags, SimpleGlyphFlag isByte, SimpleGlyphFlag signOrSame, bool isX)
         {
             //https://docs.microsoft.com/en-us/typography/opentype/spec/glyf
             //Note: In the glyf table, the position of a point is not stored in absolute terms but as a vector relative to the previous point. 
@@ -168,31 +168,32 @@ namespace OpenFontSharp.Tables.TrueType
             //6     OVERLAP_SIMPLE 	This bit is reserved. Set it to zero. (not used in OpenType)
             //7     Reserved 	 	This bit is reserved. Set it to zero.
 
-            var xs = new short[pointCount];
-            int x = 0;
-            for (int i = 0; i < pointCount; i++)
+            int coordinate = 0;
+            for (int i = 0; i < points.Length; i++)
             {
-                int dx;
+                int delta;
                 if (HasFlag(flags[i], isByte))
                 {
                     byte b = input.ReadByte();
-                    dx = HasFlag(flags[i], signOrSame) ? b : -b;
+                    delta = HasFlag(flags[i], signOrSame) ? b : -b;
                 }
                 else
                 {
                     if (HasFlag(flags[i], signOrSame))
                     {
-                        dx = 0;
+                        delta = 0;
                     }
                     else
                     {
-                        dx = input.ReadInt16();
+                        delta = input.ReadInt16();
                     }
                 }
-                x += dx;
-                xs[i] = (short)x; // TODO: overflow?
+                coordinate += delta;
+                if (isX)
+                    points[i].UpdateX((short)coordinate);
+                else
+                    points[i].UpdateY((short)coordinate);
             }
-            return xs;
         }
         [Flags]
         enum SimpleGlyphFlag : byte
@@ -242,15 +243,13 @@ namespace OpenFontSharp.Tables.TrueType
             // TODO: should this take the max points rather?
             int pointCount = endPoints[contourCount - 1] + 1; // TODO: count can be zero?
             SimpleGlyphFlag[] flags = ReadFlags(reader, pointCount);
-            short[] xs = ReadCoordinates(reader, pointCount, flags, SimpleGlyphFlag.XByte, SimpleGlyphFlag.XSignOrSame);
-            short[] ys = ReadCoordinates(reader, pointCount, flags, SimpleGlyphFlag.YByte, SimpleGlyphFlag.YSignOrSame);
-
-            int n = xs.Length;
-            GlyphPointF[] glyphPoints = new GlyphPointF[n];
-            for (int i = n - 1; i >= 0; --i)
+            GlyphPointF[] glyphPoints = new GlyphPointF[pointCount];
+            for (int i = pointCount - 1; i >= 0; --i)
             {
-                glyphPoints[i] = new GlyphPointF(xs[i], ys[i], HasFlag(flags[i], SimpleGlyphFlag.OnCurve));
+                glyphPoints[i] = new GlyphPointF(0, 0, HasFlag(flags[i], SimpleGlyphFlag.OnCurve));
             }
+            ReadCoordinates(reader, glyphPoints, flags, SimpleGlyphFlag.XByte, SimpleGlyphFlag.XSignOrSame, true);
+            ReadCoordinates(reader, glyphPoints, flags, SimpleGlyphFlag.YByte, SimpleGlyphFlag.YSignOrSame, false);
             //-----------
             //lets build GlyphPoint set
             //-----------

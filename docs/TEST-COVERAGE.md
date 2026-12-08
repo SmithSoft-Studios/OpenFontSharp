@@ -26,6 +26,7 @@ On Windows with Docker Desktop Linux containers and .NET 10.0.15, the 78-case ca
 | Capability | Tests and evidence | Failure-path evidence |
 |---|---|---|
 | TrueType reading and previews | `OpenFontReaderTests.Read_RobotoTtf_ReturnsTypefaceWithMetrics`, `ReadPreview_RobotoTtf_ReturnsAllFonts`; real Roboto (Apache-2.0) | No general malformed-sfnt reader matrix |
+| TrueType simple glyph decoding | `SimpleGlyphDecodingTests` covers repeated flags, byte and signed-word deltas, subsetting and a large-glyph allocation regression. The Roboto TTF and WOFF2 are checked against the bundled fontTools reference | Truncated X/Y coordinate data at end of stream is rejected; glyph-record boundary validation is not exhaustive |
 | TrueType composite safety | `CompositeGlyphSafetyTests`: invalid references, cycles, nested/shared components, truncation and expansion limits; `Woff2RealFixtureTests.RealRobotoWoff2_ConvertsToTheSameGlyphsAsTheTtf` compares real Roboto to fontTools | Other `glyf` malformed-input cases are not exhaustive |
 | Table range safety | `FuzzSmokeTests.StructuredMutationsProduceRejectedRobotoInputs` uses Roboto (Apache-2.0) with out-of-range `glyf` offsets and lengths | Checks apply when standard sfnt tables are loaded; the smoke campaign is not exhaustive |
 | CFF move operand safety | `FuzzSmokeTests.CffMoveWithInvalidOperandsIsRejectedInEveryConfiguration` mutates Great Vibes (OFL-1.1) | Other Type 2 operator operand counts are not exhaustively checked |
@@ -41,7 +42,8 @@ On Windows with Docker Desktop Linux containers and .NET 10.0.15, the 78-case ca
 The Roboto WOFF2 fixture was encoded from the committed TTF by fontTools 4.68. The
 converter test compares untransformed sfnt tables with the source using the independent
 test-only `SfntInspector` and compares every glyph's points, on-curve flags, contour
-endpoints, advances and bearings with a compact full-font FontTools reference. It also
+endpoints, advances and bearings with a compact full-font FontTools reference, for both
+the source TTF and converted WOFF2. It also
 compares cmap mappings through the public reader. Transformed `glyf`, `loca` and `hmtx`
 bytes are not expected to be byte-identical encodings.
 
