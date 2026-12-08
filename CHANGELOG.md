@@ -11,6 +11,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Add an optional `--shaping-scaling` benchmark mode for GPOS and non-GPOS text sizes with plain and ligature-heavy inputs.
 - A licensed real-font-derived COLR v0/CPAL fixture with fontTools comparisons, including layer order, foreground color, palette and subset interactions.
 - Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.
+- Add a separate, manually triggered SharpFuzz/AFL++ campaign for bounded coverage-guided font-input testing; it does not change the deterministic PR smoke gate.
 - Real OFL-licensed Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets with independent-reference tests.
 - An optional Docker-isolated deterministic font-input smoke harness for reader, subsetting, WOFF/WOFF2 and variable-instance paths; it is not coverage-guided fuzzing.
 - Opt-in `FontReadOptions.AlignCompositePoints` aligns TrueType components using outline or phantom points from the child or parent; default reads retain their prior behavior. Parent phantom indices follow the complete composite outline, and child vertical phantoms require loaded vertical metrics. `UseHalfAdvanceWidthForVerticalPhantomX` optionally selects the observed DirectWrite-compatible coordinate while preserving the previous zero-X default.

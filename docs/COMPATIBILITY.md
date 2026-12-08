@@ -1,6 +1,6 @@
 # Nullable contracts and compatibility
 
-Linux CI runs the existing deterministic Docker-isolated font-input smoke campaign in Debug and Release. This is bounded regression testing, not coverage-guided fuzzing or a guarantee that untrusted fonts are safe.
+Linux CI runs the deterministic Docker-isolated font-input smoke campaign in Debug and Release. A separate, manually triggered SharpFuzz/AFL++ workflow provides bounded coverage-guided exploration; it is experimental, does not gate pull requests, and is not a guarantee that untrusted fonts are safe. See the [test coverage guide](TEST-COVERAGE.md#manual-coverage-guided-fuzzing).
 
 Loaded sfnt tables whose declared ranges exceed the source stream now throw `InvalidDataException` before seeking. This rejects malformed tables that previously could produce unrelated stream exceptions or be partially read; skipped tables are not checked by this change. WOFF custom table readers follow their existing validation paths.
 

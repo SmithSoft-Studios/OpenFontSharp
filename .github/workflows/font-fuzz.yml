@@ -1,0 +1,132 @@
+name: Bounded font fuzzing
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Fuzz target
+        type: choice
+        options:
+          - read
+          - subset
+          - typeface-subset
+          - woff2
+          - variable
+        default: read
+        required: true
+      duration_minutes:
+        description: Fuzzing duration (minutes)
+        type: choice
+        options:
+          - "1"
+          - "5"
+          - "10"
+        default: "5"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install pinned SharpFuzz instrumenter
+        run: |
+          dotnet tool install --global SharpFuzz.CommandLine --version 2.3.0
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      - name: Publish and prepare instrumented copy
+        run: |
+          dotnet publish tools/OpenFontSharp.Fuzzing/OpenFontSharp.Fuzzing.csproj \
+            --configuration Release --output "$RUNNER_TEMP/openfontsharp-fuzz-app"
+          cp -a "$RUNNER_TEMP/openfontsharp-fuzz-app" \
+            "$RUNNER_TEMP/openfontsharp-fuzz-instrumented"
+          "$HOME/.dotnet/tools/sharpfuzz" \
+            "$RUNNER_TEMP/openfontsharp-fuzz-instrumented/OpenFontSharp.dll"
+      - name: Build isolated AFL++ runtime
+        run: |
+          docker build \
+            --file tools/OpenFontSharp.Fuzzing/Dockerfile \
+            --tag openfontsharp-afl \
+            "$RUNNER_TEMP/openfontsharp-fuzz-instrumented"
+      - name: Prepare licensed seed corpus
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          fonts=src/OpenFontSharp.Tests/Resources/Fonts
+          seeds="$RUNNER_TEMP/openfontsharp-seeds"
+          output="$RUNNER_TEMP/openfontsharp-fuzz-results"
+          mkdir -p "$seeds" "$output"
+          chmod 0777 "$output"
+          case "$TARGET" in
+            read|subset)
+              cp "$fonts/TTF/Roboto/Roboto-Regular.ttf" "$seeds/Roboto.ttf"
+              cp "$fonts/OTF/great-vibes/GreatVibes-Regular.otf" "$seeds/GreatVibes.otf"
+              cp "$fonts/WOFF/Roboto-Regular.woff" "$seeds/Roboto.woff"
+              cp "$fonts/WOFF2/Roboto-Regular.woff2" "$seeds/Roboto.woff2"
+              ;;
+            typeface-subset)
+              cp "$fonts/TTF/Roboto/Roboto-Regular.ttf" "$seeds/Roboto.ttf"
+              cp "$fonts/OTF/great-vibes/GreatVibes-Regular.otf" "$seeds/GreatVibes.otf"
+              cp "$fonts/WOFF2/Roboto-Regular.woff2" "$seeds/Roboto.woff2"
+              ;;
+            woff2)
+              cp "$fonts/WOFF2/Roboto-Regular.woff2" "$seeds/Roboto.woff2"
+              ;;
+            variable)
+              cp "$fonts/TTF/AssistantVariable/Assistant-variable.ttf" "$seeds/Assistant-variable.ttf"
+              ;;
+            *)
+              echo "Unknown target: $TARGET" >&2
+              exit 2
+              ;;
+          esac
+          for seed in "$seeds"/*; do
+            dotnet "$RUNNER_TEMP/openfontsharp-fuzz-app/OpenFontSharp.Fuzzing.dll" \
+              --smoke "$TARGET" "$seed"
+          done
+      - name: Run bounded coverage-guided fuzzing
+        env:
+          TARGET: ${{ inputs.target }}
+          DURATION_MINUTES: ${{ inputs.duration_minutes }}
+        run: |
+          set -euo pipefail
+          case "$DURATION_MINUTES" in
+            1|5|10) ;;
+            *) echo "Unsupported duration: $DURATION_MINUTES" >&2; exit 2 ;;
+          esac
+          docker run --rm \
+            --network none \
+            --read-only \
+            --memory 2g --memory-swap 2g --cpus 1 --pids-limit 64 \
+            --ulimit core=0 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 \
+            --shm-size 128m \
+            --mount "type=bind,source=$RUNNER_TEMP/openfontsharp-seeds,target=/seeds,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/openfontsharp-fuzz-results,target=/out" \
+            --env AFL_SKIP_BIN_CHECK=1 \
+            --env AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 \
+            openfontsharp-afl \
+            -i /seeds -o /out -V "$((DURATION_MINUTES * 60))" -t 2000 -m none \
+            -G 1048576 \
+            -- /usr/bin/dotnet /app/OpenFontSharp.Fuzzing.dll "$TARGET"
+          findings="$RUNNER_TEMP/openfontsharp-fuzz-results/default"
+          if find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print -quit 2>/dev/null | grep -q .; then
+            echo "::error::Fuzzing found a crash or hang; inspect the uploaded artifact."
+            exit 1
+          fi
+      - name: Upload fuzzing results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openfontsharp-fuzz-${{ inputs.target }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/openfontsharp-fuzz-results
+          if-no-files-found: warn
+          retention-days: 14
