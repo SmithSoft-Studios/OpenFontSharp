@@ -7,6 +7,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "OpenFontSharp", "src\OpenFo
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "OpenFontSharp.Tests", "src\OpenFontSharp.Tests\OpenFontSharp.Tests.csproj", "{62E23679-85B0-4590-9BF3-C9C58AEB6A96}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenFontSharp.FuzzSmoke", "tools\OpenFontSharp.FuzzSmoke\OpenFontSharp.FuzzSmoke.csproj", "{E72ACB2A-93A4-4CBB-96ED-71A9DBF39093}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,6 +23,10 @@ Global
 		{62E23679-85B0-4590-9BF3-C9C58AEB6A96}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{62E23679-85B0-4590-9BF3-C9C58AEB6A96}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{62E23679-85B0-4590-9BF3-C9C58AEB6A96}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E72ACB2A-93A4-4CBB-96ED-71A9DBF39093}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E72ACB2A-93A4-4CBB-96ED-71A9DBF39093}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E72ACB2A-93A4-4CBB-96ED-71A9DBF39093}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E72ACB2A-93A4-4CBB-96ED-71A9DBF39093}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

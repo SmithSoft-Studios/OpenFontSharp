@@ -360,12 +360,10 @@ namespace OpenFontSharp.Tables.CFF
             //moves the current point to
             //a position at the relative coordinates(dx1, dy1) 
             //see [NOTE4]
-#if DEBUG
             if (_currentIndex != 2)
             {
-                throw new OpenFontNotSupportedException();
+                throw new InvalidDataException("CFF rmoveto requires two operands.");
             }
-#endif
 
 
             _glyphTranslator.CloseContour();

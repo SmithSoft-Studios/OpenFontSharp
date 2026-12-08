@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenFontSharp\OpenFontSharp.csproj" />
+    <ProjectReference Include="..\..\tools\OpenFontSharp.FuzzSmoke\OpenFontSharp.FuzzSmoke.csproj" />
   </ItemGroup>
 
 </Project>
