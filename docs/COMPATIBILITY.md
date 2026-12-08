@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Linux CI runs the existing deterministic Docker-isolated font-input smoke campaign in Debug and Release. This is bounded regression testing, not coverage-guided fuzzing or a guarantee that untrusted fonts are safe.
+
 Loaded sfnt tables whose declared ranges exceed the source stream now throw `InvalidDataException` before seeking. This rejects malformed tables that previously could produce unrelated stream exceptions or be partially read; skipped tables are not checked by this change. WOFF custom table readers follow their existing validation paths.
 
 CFF `rmoveto` now rejects an invalid operand count when evaluated in Release as well as Debug, using `InvalidDataException`. Debug reading evaluates CFF bounds eagerly; Release reading may not encounter malformed glyph programs until they are evaluated.
