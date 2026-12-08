@@ -239,6 +239,13 @@ namespace OpenFontSharp
             dest.Bounds = new Bounds(newXmin, newYMin, newXMax, newYMax);
         }
 
+        internal static void TtfSetOutline(Glyph glyph, GlyphPointF[] points, ushort[] endPoints, Bounds bounds)
+        {
+            glyph.GlyphPoints = points;
+            glyph.EndPoints = endPoints;
+            glyph.Bounds = bounds;
+        }
+
 #if DEBUG
         public readonly int dbugId;
         static int s_debugTotalId;
