@@ -9,8 +9,8 @@ public class SourceCaptureTests
     private static readonly Func<Stream, int, byte[]?> Capture = typeof(OpenFontReader)
         .GetMethod("CaptureOriginalBytes", BindingFlags.NonPublic | BindingFlags.Static)!
         .CreateDelegate<Func<Stream, int, byte[]?>>();
-    private static readonly Func<Stream, int, byte[]> CaptureFileBytes = typeof(OpenFontReader)
-        .GetMethod("CaptureFileBytes", BindingFlags.NonPublic | BindingFlags.Static)!
+    private static readonly Func<Stream, int, byte[]> CaptureKnownLengthBytes = typeof(OpenFontReader)
+        .GetMethod("CaptureKnownLengthBytes", BindingFlags.NonPublic | BindingFlags.Static)!
         .CreateDelegate<Func<Stream, int, byte[]>>();
 
     [Fact]
@@ -69,12 +69,56 @@ public class SourceCaptureTests
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
-    public void FileCaptureHandlesLengthChangesAndShortReads(int lengthDelta)
+    public void KnownLengthCaptureHandlesLengthChangesAndShortReads(int lengthDelta)
     {
         byte[] font = FontFiles.Bytes(FontFiles.RobotoRegular);
         using var stream = new CustomStream(font);
 
-        Assert.Equal(font, CaptureFileBytes(stream, font.Length + lengthDelta));
+        Assert.Equal(font, CaptureKnownLengthBytes(stream, font.Length + lengthDelta));
+    }
+
+    [Fact]
+    public void SeekableWrapperCaptureUsesSingleSourceSizedAllocation()
+    {
+        byte[] bytes = new byte[4 * 1024 * 1024];
+        using var stream = new BufferedStream(new MemoryStream(bytes));
+        stream.Position = 37;
+        Capture(stream, 0);
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        byte[] result = Assert.IsType<byte[]>(Capture(stream, 0));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.Equal(bytes, result);
+        Assert.Equal(37, stream.Position);
+        Assert.True(allocated < bytes.Length + 256 * 1024, $"Allocated {allocated} bytes");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void SeekableWrapperCaptureRetriesWhenReportedLengthChanges(int lengthDelta)
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoRegular);
+        using var stream = new CustomStream(font) { LengthDelta = lengthDelta };
+
+        Assert.Equal(font, Capture(stream, 0));
+    }
+
+    [Fact]
+    public void BufferedCollectionMemberCaptureRetainsStandaloneSubsetSource()
+    {
+        byte[] collection = FontFiles.Bytes(FontFiles.RobotoCollection);
+        int boldOffset = (int)SfntInspector.U32(collection, 16);
+        Typeface expectedFace = FontFiles.Load(collection, boldOffset);
+        HashSet<ushort> glyphs = FontFiles.GlyphsFor(expectedFace, "Hello");
+        byte[] expectedSubset = FontSubsetter.Subset(expectedFace, glyphs).FontData;
+
+        var stream = new BufferedStream(new MemoryStream(collection));
+        Typeface actualFace = new OpenFontReader().Read(stream, boldOffset)!;
+
+        Assert.False(stream.CanRead);
+        Assert.Equal(expectedSubset, FontSubsetter.Subset(actualFace, glyphs).FontData);
     }
 
     [Fact]
@@ -191,10 +235,11 @@ public class SourceCaptureTests
         private readonly MemoryStream _inner = new(bytes);
         public bool FailNextRead { get; set; }
         public bool FailLength { get; set; }
+        public int LengthDelta { get; set; }
         public override bool CanRead => _inner.CanRead;
         public override bool CanSeek => _inner.CanSeek;
         public override bool CanWrite => false;
-        public override long Length => FailLength ? throw new NotSupportedException() : _inner.Length;
+        public override long Length => FailLength ? throw new NotSupportedException() : _inner.Length + LengthDelta;
         public override long Position { get => _inner.Position; set => _inner.Position = value; }
         public override int Read(byte[] buffer, int offset, int count)
         {
