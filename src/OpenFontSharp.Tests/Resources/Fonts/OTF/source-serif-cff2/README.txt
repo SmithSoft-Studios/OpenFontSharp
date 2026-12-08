@@ -20,8 +20,17 @@ fixture. The fvar instance PostScript names are renamed as well.
 
 fontTools reports 3 glyphs: .notdef, A and eacute; advances 640, 664 and 510;
 default wght=400 and opsz=20. The tests compare the A and eacute drawing
-coordinates to independent fontTools expectations. Contour-close callbacks are
-not compared because of issue #71. A library subset of .notdef and eacute was
+callbacks to independent fontTools expectations. A library subset of .notdef and eacute was
 independently loaded with fontTools 4.60.2: both glyphs' drawing commands,
 advances and bearings, cmap, glyph count, table checksums and whole-font
 checksum matched or validated. This is default-instance evidence only.
+
+OpenFontSharp-Test-CFF2-Moves.otf is a synthetic derivative of the above
+fixture, not a naturally occurring outline. With fontTools 4.60.2, set its A
+CharString program to:
+  [0, 0, 'rmoveto', 10, 0, 0, 10, 'rlineto', 5, 'hmoveto',
+   10, 0, 0, 10, 'rlineto', 5, 'vmoveto', 10, 0, 0, 10, 'rlineto',
+   5, 5, 'rmoveto', 10, 0, 0, 10, 'rlineto']
+Set the eacute CharString program to an empty list and save. fontTools
+RecordingPen reports four closed contours for A and no commands for eacute.
+SHA-256: 9e9ddbac27fce8917d7b1ac712a1bbba4c01c27bc96d56363876bb2efbae660f

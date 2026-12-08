@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using OpenFontSharp.Subsetting;
 using OpenFontSharp.Tables.CFF;
 
@@ -6,6 +8,24 @@ namespace OpenFontSharp.Tests.Subsetting;
 
 public class RealCidCffSubsetTests
 {
+    [Fact]
+    public void GreatVibesCff_SubroutineContoursMatchFontToolsBeforeAndAfterSubsetting()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.GreatVibes);
+        var source = FontFiles.Load(bytes);
+        ushort id = source.GetGlyphIndex('\u00e9');
+        id.Should().NotBe(0);
+        var result = FontSubsetter.Subset(bytes, new HashSet<ushort> { id });
+        var subset = SubsetVerifier.VerifyFaithful(source, result);
+        foreach (var (face, glyph) in new[] { (source, id), (subset, result.GlyphIdMap[id]) })
+        {
+            string[] commands = Draw(face, glyph);
+            commands.Count(command => command == "close").Should().Be(3);
+            string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", commands))));
+            hash.Should().Be("72980125D5B904320371753C06342CD155B432510419564E7593E42F2761FAA9");
+        }
+    }
+
     [Fact]
     public void SourceHanCidFont_InvalidFormat0FontDictReferenceThrowsInvalidData()
     {
@@ -62,8 +82,6 @@ public class RealCidCffSubsetTests
         var data = typeface.GetGlyph(glyphId).GetCff1GlyphData();
         Assert.NotNull(data);
         new CffEvaluationEngine().Run(recorder, data);
-        if (recorder.Commands.FirstOrDefault() == "close")
-            recorder.Commands.RemoveAt(0);
         return recorder.Commands.ToArray();
     }
 

@@ -62,6 +62,10 @@ namespace OpenFontSharp.Tables.CFF
 
             public void MoveTo(float x0, float y0)
             {
+                if (_is_contour_opened)
+                {
+                    CloseContour();
+                }
                 _tx.MoveTo(x0 * _scale, y0 * _scale);
             }
             //
@@ -366,7 +370,6 @@ namespace OpenFontSharp.Tables.CFF
             }
 
 
-            _glyphTranslator.CloseContour();
             _glyphTranslator.MoveTo((float)(_currentX += _argStack[0]), (float)(_currentY += _argStack[1]));
 
             _currentIndex = 0; //clear stack 

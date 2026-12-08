@@ -6,7 +6,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Added
 - Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.
-- Real OFL-licensed Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets with independent-reference tests; CFF contour-close callbacks remain a known limitation.
+- Real OFL-licensed Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets with independent-reference tests.
 - An optional Docker-isolated deterministic font-input smoke harness for reader, subsetting, WOFF/WOFF2 and variable-instance paths; it is not coverage-guided fuzzing.
 - Opt-in `FontReadOptions.AlignCompositePoints` aligns TrueType components using child outline or phantom points; default reads retain their prior behavior. Parent phantom references remain unsupported; child vertical phantoms require loaded vertical metrics.
 - Reduced TrueType subsets produced from a typeface read with composite alignment preserve and remap loaded vertical metrics. Raw-byte and default typeface subsetting retain their previous behavior.
@@ -15,6 +15,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- CFF outline translation now emits contour-close callbacks before horizontal, vertical and relative moves as needed, without a spurious close before the first move.
 - Reject malformed CFF `rmoveto` operand counts when evaluated in both Debug and Release instead of accepting them in Release.
 - Reject loaded sfnt tables whose declared offset or length extends beyond the source stream with `InvalidDataException`, before seeking.
 - Read composite glyph instructions when any component sets `WE_HAVE_INSTRUCTIONS`, including in default mode; truncated instruction streams are rejected.
