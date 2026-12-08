@@ -68,6 +68,7 @@ public class Woff2RealFixtureTests
 
         CompareWithFontToolsOutlineReference(converted);
         CompareWithFontToolsOutlineReference(original);
+        CompareWithFontToolsOutlineReference(FontFiles.Load(FontFiles.RobotoWoff2));
     }
 
     private static void CompareWithFontToolsOutlineReference(Typeface font)
