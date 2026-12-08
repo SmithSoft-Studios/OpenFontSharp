@@ -28,6 +28,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - `GetOriginalFontData()` returns a copy, and unchanged typeface-based subset results cannot expose the retained source array. Callers that previously mutated the returned array must retain and modify their own font bytes instead.
 
 ### Performance
+- Reuse captured WOFF2 bytes for decoding standard memory and file streams, avoiding an extra source copy without changing source ownership.
 - Reduce repeated glyph-buffer copying during basic shaping of long ligature-heavy text, preserving substitution order and positioning.
 - Decode TrueType simple-glyph coordinates directly into point storage, reducing temporary loading allocations without changing valid-font outlines.
 - Reduce source-byte capture allocations for standard memory streams and files up to 64 MiB, retaining existing subsetting and stream ownership behavior.

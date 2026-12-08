@@ -285,7 +285,12 @@ namespace OpenFontSharp
 
             try
             {
-                if (Read(typeface, null, stream, streamStartOffset, readFlags, readOptions))
+                // Only reuse a detached capture from standard streams; other streams can
+                // have custom read/copy behavior, and collection captures are extracted.
+                byte[]? woff2Source = streamStartOffset == 0 &&
+                    (stream.GetType() == typeof(MemoryStream) || stream.GetType() == typeof(FileStream))
+                    ? originalData : null;
+                if (Read(typeface, null, stream, streamStartOffset, readFlags, readOptions, woff2Source))
                 {
                     typeface._originalFontData = originalData;
                     return typeface;
@@ -376,7 +381,7 @@ namespace OpenFontSharp
             return WebFont.Woff2Converter.ToSfnt(buffer.ToArray());
         }
 
-        internal bool Read(Typeface typeface, RestoreTicket? ticket, Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full, FontReadOptions? readOptions = null)
+        internal bool Read(Typeface typeface, RestoreTicket? ticket, Stream stream, int streamStartOffset = 0, ReadFlags readFlags = ReadFlags.Full, FontReadOptions? readOptions = null, byte[]? woff2Source = null)
         {
             readOptions ??= FontReadOptions.Default;
             readOptions.Validate();
@@ -407,7 +412,10 @@ namespace OpenFontSharp
                 }
                 else if (KnownFontFiles.IsWoff2(majorVersion, minorVersion))
                 {
-                    return Read(typeface, ticket, new MemoryStream(DecodeWoff2(input.BaseStream)), 0, readFlags, readOptions);
+                    byte[] sfnt = woff2Source != null
+                        ? WebFont.Woff2Converter.ToSfnt(woff2Source)
+                        : DecodeWoff2(input.BaseStream);
+                    return Read(typeface, ticket, new MemoryStream(sfnt), 0, readFlags, readOptions);
                 }
                 //-----------------------------------------------------------------
 

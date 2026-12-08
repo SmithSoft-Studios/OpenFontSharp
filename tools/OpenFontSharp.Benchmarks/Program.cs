@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using OpenFontSharp;
 using OpenFontSharp.Shaping;
 using OpenFontSharp.Subsetting;
+using OpenFontSharp.WebFont;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string root = args.Length == 0 ? Directory.GetCurrentDirectory() : Path.GetFullPath(args[0]);
 bool longShaping = args.Length > 1 && args[1] == "--long-shaping";
+bool woff2Loading = args.Length > 1 && args[1] == "--woff2-loading";
 string fonts = Path.Combine(root, "src", "OpenFontSharp.Tests", "Resources", "Fonts");
 string[] paths =
 [
@@ -56,6 +59,24 @@ foreach (string path in paths)
     GC.KeepAlive(face);
     GC.KeepAlive(shaped);
     GC.KeepAlive(subset);
+}
+
+if (woff2Loading)
+{
+    Woff2DefaultBrotliDecompressFunc.DecompressHandler = (compressed, output) =>
+    {
+        using var brotli = new BrotliStream(new MemoryStream(compressed), CompressionMode.Decompress);
+        brotli.CopyTo(output);
+        return true;
+    };
+    byte[] bytes = File.ReadAllBytes(Path.Combine(fonts, "WOFF2", "Roboto-Regular.woff2"));
+    Typeface LoadWoff2() => new OpenFontReader().Read(new MemoryStream(bytes))
+        ?? throw new InvalidDataException("WOFF2 failed to load.");
+    var face = LoadWoff2();
+    if (!bytes.AsSpan().SequenceEqual(face.GetOriginalFontData()) || face.GetGlyphIndex('A') == 0)
+        throw new InvalidDataException("Unexpected WOFF2 loading result.");
+    Console.WriteLine($"\nRoboto-Regular.woff2 ({bytes.Length} bytes, {face.GlyphCount} glyphs)");
+    Measure("load/woff2", 30, () => LoadWoff2());
 }
 
 static void MeasureRetained(string name, Func<Typeface> load)

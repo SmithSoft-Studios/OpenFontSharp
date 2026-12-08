@@ -112,6 +112,80 @@ public class SourceCaptureTests
         Assert.False(stream.CanRead);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Woff2RetainsDetachedSourceAndSupportsSubsetting(bool fileStream)
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
+        Stream stream = fileStream
+            ? File.OpenRead(FontFiles.PathOf(FontFiles.RobotoWoff2))
+            : new MemoryStream(source);
+        var face = Assert.IsType<Typeface>(new OpenFontReader().Read(stream));
+
+        Assert.False(stream.CanRead);
+        Assert.Equal(source, face.GetOriginalFontData());
+        var glyphs = FontFiles.GlyphsFor(face, "Hello");
+        byte[] expected = FontSubsetter.Subset(source, glyphs).FontData;
+        source[0] ^= 0xff;
+        Assert.Equal(expected, FontSubsetter.Subset(face, glyphs).FontData);
+    }
+
+    [Fact]
+    public void Woff2CaptureFailureStillDecodesAndClosesStream()
+    {
+        var stream = new CustomStream(FontFiles.Bytes(FontFiles.RobotoWoff2)) { FailNextRead = true };
+        var face = Assert.IsType<Typeface>(new OpenFontReader().Read(stream));
+
+        Assert.False(stream.CanRead);
+        Assert.Null(face.GetOriginalFontData());
+        Assert.NotEqual((ushort)0, face.GetGlyphIndex('A'));
+        Assert.Throws<NotSupportedException>(() => FontSubsetter.Subset(face, new HashSet<ushort> { 1 }));
+    }
+
+    [Fact]
+    public void Woff2CapturedSourceRejectsTruncation()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
+        Assert.Throws<InvalidDataException>(() => new OpenFontReader().Read(new MemoryStream(source[..47])));
+    }
+
+    [Fact]
+    public void Woff2CapturedSourceWorksWithReadOptions()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
+        var face = Assert.IsType<Typeface>(new OpenFontReader().ReadWithOptions(
+            new MemoryStream(source), new FontReadOptions { SkipTableGroups = FontTableGroups.AdvancedLayout }));
+
+        Assert.True(face.WasTableSkipped("GPOS"));
+        Assert.Equal(source, face.GetOriginalFontData());
+        var glyphs = FontFiles.GlyphsFor(face, "Hello");
+        Assert.Equal(FontSubsetter.Subset(source, glyphs).FontData,
+            FontSubsetter.Subset(face, glyphs).FontData);
+    }
+
+    [Fact]
+    public void Woff2MemoryStreamReusesCapturedSourceForDecoding()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoWoff2);
+        static Typeface Load(Stream stream) => new OpenFontReader().Read(stream)!;
+        Load(new MemoryStream(source));
+        Load(new BufferedStream(new MemoryStream(source)));
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var direct = Load(new MemoryStream(source));
+        long directBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        var buffered = Load(new BufferedStream(new MemoryStream(source)));
+        long bufferedBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.NotNull(direct);
+        Assert.NotNull(buffered);
+        Assert.Equal(direct.GlyphCount, buffered.GlyphCount);
+        Assert.True(bufferedBytes - directBytes > source.Length * 3 / 2,
+            $"Direct: {directBytes}, buffered: {bufferedBytes}");
+    }
+
     private sealed class CustomStream(byte[] bytes) : Stream
     {
         private readonly MemoryStream _inner = new(bytes);

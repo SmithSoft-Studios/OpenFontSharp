@@ -53,7 +53,7 @@ FontInfo info = FontLoader.FromTypeface(typeface, File.ReadAllBytes("Roboto-Regu
 Console.WriteLine($"Units per em: {info.UnitsPerEm}; ascent: {info.Ascent}");
 ```
 
-The reader closes the supplied stream. Use a new readable, seekable stream for each read. The reader attempts to retain original bytes for typeface-based subsetting; standard memory streams and files up to 64 MiB use a lower-allocation capture path. Metrics and bounds are in **font design units**; multiply by `fontSize / UnitsPerEm` to convert to the units of your chosen font size.
+The reader closes the supplied stream. Use a new readable, seekable stream for each read. The reader attempts to retain original bytes for typeface-based subsetting; standard memory streams and files up to 64 MiB use a lower-allocation capture path. For WOFF2, a captured standard-stream source is also reused for decoding. Metrics and bounds are in **font design units**; multiply by `fontSize / UnitsPerEm` to convert to the units of your chosen font size.
 
 TrueType simple-glyph coordinates are decoded into their final point storage without temporary X and Y arrays. The allocation savings vary with the font; see the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
 
