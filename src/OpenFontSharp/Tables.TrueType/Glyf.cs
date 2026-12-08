@@ -10,6 +10,7 @@ namespace OpenFontSharp.Tables.TrueType
         Glyph[]? _glyphs;
         readonly GlyphLocations _glyphLocations;
         readonly bool _alignCompositePoints;
+        readonly bool _useHalfAdvanceWidthForVerticalPhantomX;
         readonly HorizontalMetrics? _horizontalMetrics;
         readonly OpenFontSharp.Tables.Others.VerticalMetrics? _verticalMetrics;
 
@@ -23,10 +24,12 @@ namespace OpenFontSharp.Tables.TrueType
         }
 
         public Glyf(GlyphLocations glyphLocations, bool alignCompositePoints,
-            HorizontalMetrics? horizontalMetrics = null, OpenFontSharp.Tables.Others.VerticalMetrics? verticalMetrics = null)
+            HorizontalMetrics? horizontalMetrics = null, OpenFontSharp.Tables.Others.VerticalMetrics? verticalMetrics = null,
+            bool useHalfAdvanceWidthForVerticalPhantomX = false)
         {
             _glyphLocations = glyphLocations;
             _alignCompositePoints = alignCompositePoints;
+            _useHalfAdvanceWidthForVerticalPhantomX = useHalfAdvanceWidthForVerticalPhantomX;
             _horizontalMetrics = horizontalMetrics;
             _verticalMetrics = verticalMetrics;
         }
@@ -43,7 +46,7 @@ namespace OpenFontSharp.Tables.TrueType
             Glyph[] glyphs = new Glyph[glyphCount];
             _glyphs = glyphs;
             var resolver = new CompositeGlyphResolver(reader, glyphs, locations, tableOffset, _alignCompositePoints,
-                _emptyGlyph, _horizontalMetrics, _verticalMetrics);
+                _useHalfAdvanceWidthForVerticalPhantomX, _emptyGlyph, _horizontalMetrics, _verticalMetrics);
 
             List<ushort> compositeGlyphs = new List<ushort>();
 

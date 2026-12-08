@@ -370,12 +370,143 @@ public class PointAttachedCompositeTests
         byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(RectangleGlyph(), component));
         Typeface face = Read(font);
         var glyph = face.GetGlyph(1);
-        Assert.Equal(25, glyph.GlyphPoints![4].X);
-        Assert.Equal(expectedY, glyph.GlyphPoints[4].Y);
+        GlyphPointF[] points = glyph.GlyphPoints!;
+        Assert.Equal(25, points[4].X);
+        Assert.Equal(expectedY, points[4].Y);
         var ticket = face.TrimDown();
         Assert.NotNull(ticket);
         face.RestoreUp(ticket, new MemoryStream(font));
         Assert.Equal(expectedY, face.GetGlyph(1).GlyphPoints![4].Y);
+    }
+
+    [Theory]
+    [InlineData(false, 6, 30d, 35d)]
+    [InlineData(true, 6, -30.5d, 35d)]
+    [InlineData(false, 7, 30d, 635d)]
+    [InlineData(true, 7, -30.5d, 635d)]
+    public void VerticalPhantomXCanUseHalfTheHorizontalAdvance(bool useHalfAdvance, int point,
+        double expectedX, double expectedY)
+    {
+        byte[] component = Composite(false, 0, point, 0x4000);
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(RectangleGlyph(), component));
+        font = WithHorizontalAdvances(font, 121, 121);
+        var face = Read(font, new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = useHalfAdvance
+        });
+
+        GlyphPointF[] points = face.GetGlyph(1).GlyphPoints!;
+        Assert.Equal(expectedX, points[4].X);
+        Assert.Equal(expectedY, points[4].Y);
+    }
+
+    [Theory]
+    [InlineData(false, 50d)]
+    [InlineData(true, -10.5d)]
+    public void TransformedVerticalPhantomUsesHalfAdvanceX(bool useHalfAdvance, double expectedY)
+    {
+        byte[] component = Composite(false, 0, 6, 0x4000);
+        Array.Resize(ref component, 30);
+        BinaryPrimitives.WriteUInt16BigEndian(component.AsSpan(16), 0x80);
+        BinaryPrimitives.WriteUInt16BigEndian(component.AsSpan(22), 0);
+        BinaryPrimitives.WriteUInt16BigEndian(component.AsSpan(24), 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(component.AsSpan(26), 0xc000);
+        BinaryPrimitives.WriteUInt16BigEndian(component.AsSpan(28), 0);
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(RectangleGlyph(), component));
+        font = WithHorizontalAdvances(font, 121, 121);
+        var face = Read(font, new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = useHalfAdvance
+        });
+
+        GlyphPointF[] points = face.GetGlyph(1).GlyphPoints!;
+        Assert.Equal(25, points[4].X);
+        Assert.Equal(expectedY, points[4].Y);
+    }
+
+    [Theory]
+    [InlineData(false, -126.5d)]
+    [InlineData(true, -10d)]
+    public void VerticalPhantomHalfAdvanceUsesNestedMetricSource(bool useMyMetrics, double expectedX)
+    {
+        byte[] inner = Composite(false, 0, 0);
+        if (useMyMetrics)
+            BinaryPrimitives.WriteUInt16BigEndian(inner.AsSpan(16), 0x208);
+        SetBounds(inner, 20, 40, 30, 50);
+        byte[] outer = Composite(false, 0, 10, 0x4000);
+        BinaryPrimitives.WriteUInt16BigEndian(outer.AsSpan(18), 1);
+        outer[21] = 10;
+        byte[] font = WithVerticalMetrics(
+            CompositeGlyphSafetyTests.Font(RectangleGlyph(), inner, outer));
+        font = WithHorizontalAdvances(font, 100, 333, 700);
+        Typeface face = Read(font, new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = true
+        });
+
+        Assert.Equal(expectedX, face.GetGlyph(2).GlyphPoints![4].X);
+    }
+
+    [Fact]
+    public void VerticalPhantomXCompatibilitySurvivesSubsettingAndRestore()
+    {
+        byte[] font = WithVerticalMetrics(CompositeGlyphSafetyTests.Font(
+            RectangleGlyph(), Composite(false, 0, 6, 0x4000)));
+        font = WithHorizontalAdvances(font, 121, 121);
+        var options = new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = true
+        };
+        Typeface face = Read(font, options);
+        var subset = FontSubsetter.Subset(face, new HashSet<ushort> { 1 });
+        Typeface subsetFace = Read(subset.FontData, options);
+        ushort subsetId = subset.GlyphIdMap.Count == 0 ? (ushort)1 : subset.GlyphIdMap[1];
+        Assert.Equal(-30.5, subsetFace.GetGlyph(subsetId).GlyphPoints![4].X);
+
+        var ticket = subsetFace.TrimDown();
+        Assert.NotNull(ticket);
+        subsetFace.RestoreUp(ticket, new MemoryStream(subset.FontData));
+        Assert.Equal(-30.5, subsetFace.GetGlyph(subsetId).GlyphPoints![4].X);
+    }
+
+    [Fact]
+    public void ModifiedRobotoVerticalPhantomXUsesHalfAdvanceWhenRequested()
+    {
+        byte[] font = RobotoWithVerticalChildPhantomAttachment();
+        Typeface zeroFace = Read(font, new FontReadOptions { AlignCompositePoints = true });
+        Typeface halfAdvanceFace = Read(font, new FontReadOptions
+        {
+            AlignCompositePoints = true,
+            UseHalfAdvanceWidthForVerticalPhantomX = true
+        });
+        Glyph zeroX = zeroFace.GetGlyph(31);
+        Glyph halfAdvanceX = halfAdvanceFace.GetGlyph(31);
+        var tables = SfntInspector.Parse(font);
+        ushort child = SfntInspector.U16(tables.Bytes("glyf"), (int)tables.Loca()[31] + 20);
+        ushort advance = zeroFace.GetAdvanceWidthFromGlyphIndex(child);
+        GlyphPointF[] zeroPoints = zeroX.GlyphPoints!;
+        GlyphPointF[] halfPoints = halfAdvanceX.GlyphPoints!;
+
+        Assert.Equal(19, zeroPoints.Length);
+        Assert.Equal(zeroPoints.Length, halfPoints.Length);
+        for (int i = 0; i < zeroPoints.Length; i++)
+        {
+            double expectedXDelta = i < 10 ? 0 : -advance / 2d;
+            Assert.Equal(expectedXDelta, halfPoints[i].X - zeroPoints[i].X);
+            Assert.Equal(zeroPoints[i].Y, halfPoints[i].Y);
+        }
+    }
+
+    [Fact]
+    public void HalfAdvanceVerticalPhantomXRequiresPointAlignment()
+    {
+        byte[] font = CompositeGlyphSafetyTests.Font(RectangleGlyph(), Composite(false, 0, 6));
+        Assert.Throws<ArgumentException>(() => new OpenFontReader().ReadWithOptions(
+            new MemoryStream(font), new FontReadOptions { UseHalfAdvanceWidthForVerticalPhantomX = true }));
     }
 
     [Fact]
@@ -642,8 +773,8 @@ public class PointAttachedCompositeTests
         Assert.Equal(980, face.GetGlyph(31).GlyphPoints![10].Y);
     }
 
-    private static Typeface Read(byte[] data)
-        => new OpenFontReader().ReadWithOptions(new MemoryStream(data), Options)
+    private static Typeface Read(byte[] data, FontReadOptions? options = null)
+        => new OpenFontReader().ReadWithOptions(new MemoryStream(data), options ?? Options)
            ?? throw new InvalidDataException("Font failed to load.");
 
     private static byte[] PointGlyph(byte x = 10, byte y = 20)
@@ -681,6 +812,24 @@ public class PointAttachedCompositeTests
             writer.AddTable(table.Tag, source.Bytes(table.Tag));
         writer.AddTable("vhea", vhea);
         writer.AddTable("vmtx", vmtx);
+        return writer.Build();
+    }
+
+    private static byte[] WithHorizontalAdvances(byte[] font, params ushort[] advances)
+    {
+        var source = SfntInspector.Parse(font);
+        int glyphCount = SfntInspector.U16(source.Bytes("maxp"), 4);
+        if (advances.Length != glyphCount)
+            throw new ArgumentException("An advance is required for every glyph.", nameof(advances));
+        byte[] hhea = source.Bytes("hhea");
+        BinaryPrimitives.WriteUInt16BigEndian(hhea.AsSpan(34), (ushort)glyphCount);
+        byte[] hmtx = new byte[glyphCount * 4];
+        for (int i = 0; i < glyphCount; i++)
+            BinaryPrimitives.WriteUInt16BigEndian(hmtx.AsSpan(i * 4), advances[i]);
+        var writer = new TtfWriter();
+        foreach (var table in source.Directory)
+            writer.AddTable(table.Tag, table.Tag == "hhea" ? hhea
+                : table.Tag == "hmtx" ? hmtx : source.Bytes(table.Tag));
         return writer.Build();
     }
 
@@ -815,5 +964,27 @@ public class PointAttachedCompositeTests
         foreach (var table in source.Directory)
             writer.AddTable(table.Tag, table.Tag == "glyf" ? glyf : table.Tag == "head" ? head : source.Bytes(table.Tag));
         return writer.Build();
+    }
+
+    private static byte[] RobotoWithVerticalChildPhantomAttachment()
+    {
+        var source = SfntInspector.Parse(FontFiles.Bytes(FontFiles.RobotoRegular));
+        byte[] glyf = source.Bytes("glyf");
+        int start = (int)source.Loca()[31];
+        int second = start + 18;
+        Assert.Equal((ushort)0x0106, SfntInspector.U16(glyf, second));
+        BinaryPrimitives.WriteUInt16BigEndian(glyf.AsSpan(second), 0x0104);
+        glyf[second + 4] = 0;
+        glyf[second + 5] = 11;
+        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(start + 2), 111);
+        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(start + 4), 690);
+        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(start + 6), 419);
+        BinaryPrimitives.WriteInt16BigEndian(glyf.AsSpan(start + 8), 1199);
+        byte[] head = source.Bytes("head");
+        BinaryPrimitives.WriteUInt16BigEndian(head.AsSpan(16), (ushort)(SfntInspector.U16(head, 16) & ~2));
+        var writer = new TtfWriter();
+        foreach (var table in source.Directory)
+            writer.AddTable(table.Tag, table.Tag == "glyf" ? glyf : table.Tag == "head" ? head : source.Bytes(table.Tag));
+        return WithVerticalMetrics(writer.Build());
     }
 }

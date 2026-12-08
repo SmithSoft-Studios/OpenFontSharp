@@ -69,6 +69,14 @@ public sealed class FontReadOptions
     /// </remarks>
     public bool AlignCompositePoints { get; init; }
 
+    /// <summary>Uses half the horizontal advance as the X coordinate of child vertical phantom points.</summary>
+    /// <remarks>
+    /// Defaults to false, placing these phantom points at X = 0 because the OpenType vertical
+    /// metrics do not specify their X coordinate. This opt-in behavior matches the observed
+    /// DirectWrite convention and requires <see cref="AlignCompositePoints"/>.
+    /// </remarks>
+    public bool UseHalfAdvanceWidthForVerticalPhantomX { get; init; }
+
     internal void Validate()
     {
         if ((SkipTableGroups & ~AllGroups) != 0)
@@ -78,6 +86,12 @@ public sealed class FontReadOptions
         if (CharacterMapMode is not (CharacterMapMode.Legacy or CharacterMapMode.Unicode))
         {
             throw new ArgumentOutOfRangeException(nameof(CharacterMapMode), "Unknown character-map mode.");
+        }
+        if (UseHalfAdvanceWidthForVerticalPhantomX && !AlignCompositePoints)
+        {
+            throw new ArgumentException(
+                $"{nameof(UseHalfAdvanceWidthForVerticalPhantomX)} requires {nameof(AlignCompositePoints)}.",
+                nameof(UseHalfAdvanceWidthForVerticalPhantomX));
         }
     }
 }
