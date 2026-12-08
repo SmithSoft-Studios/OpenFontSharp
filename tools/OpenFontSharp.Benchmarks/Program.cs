@@ -6,6 +6,7 @@ using OpenFontSharp.Subsetting;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 string root = args.Length == 0 ? Directory.GetCurrentDirectory() : Path.GetFullPath(args[0]);
+bool longShaping = args.Length > 1 && args[1] == "--long-shaping";
 string fonts = Path.Combine(root, "src", "OpenFontSharp.Tests", "Resources", "Fonts");
 string[] paths =
 [
@@ -39,6 +40,15 @@ foreach (string path in paths)
     Measure("load/full", 30, () => Load());
     Measure("load/no-advanced-layout", 30, () => LoadWithoutAdvancedLayout());
     Measure("shape", 1000, () => BasicLatinShaper.Shape(face, text, options));
+    if (longShaping)
+    {
+        const string ligatureUnit = "ffiffiffiffiffiffiffiff";
+        const string plainUnit = "AVATAR To WAR VARY 123 ";
+        string ligatures = string.Concat(Enumerable.Repeat(ligatureUnit, (32768 + ligatureUnit.Length - 1) / ligatureUnit.Length))[..32768];
+        string plain = string.Concat(Enumerable.Repeat(plainUnit, (32768 + plainUnit.Length - 1) / plainUnit.Length))[..32768];
+        Measure("shape/long-ligatures", 5, () => BasicLatinShaper.Shape(face, ligatures, options));
+        Measure("shape/long-plain", 5, () => BasicLatinShaper.Shape(face, plain, options));
+    }
     Measure("subset", 30, () => FontSubsetter.Subset(face, glyphs, true));
 
     MeasureRetained("full", Load);
