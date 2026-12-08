@@ -40,21 +40,23 @@ public static class BasicLatinShaper
         bool needsComplex = ScriptDetector.RequiresComplexShaping(text);
 
         // Step 1: Map codepoints to glyph IDs via cmap
-        var glyphIds = new List<ushort>(text.Length);
-        foreach (char c in text)
+        var glyphBuffer = new ushort[text.Length];
+        for (int i = 0; i < text.Length; i++)
         {
-            glyphIds.Add(typeface.GetGlyphIndex(c));
+            glyphBuffer[i] = typeface.GetGlyphIndex(text[i]);
         }
+        var glyphList = new GlyphListAdapter(glyphBuffer);
 
         // Step 2: Apply GSUB ligatures (only if not complex script)
         if (!needsComplex)
         {
-            ApplyLigatures(typeface, glyphIds);
+            ApplyLigatures(typeface, glyphList);
         }
+        ushort[] glyphIds = glyphList.CompactAndGetBuffer();
 
         // Step 3: Get base advances from hmtx
-        var advances = new int[glyphIds.Count];
-        for (int i = 0; i < glyphIds.Count; i++)
+        var advances = new int[glyphIds.Length];
+        for (int i = 0; i < glyphIds.Length; i++)
         {
             advances[i] = typeface.GetAdvanceWidthFromGlyphIndex(glyphIds[i]);
         }
@@ -79,7 +81,7 @@ public static class BasicLatinShaper
         }
 
         return new ShapingResult(
-            glyphIds.ToArray(),
+            glyphIds,
             advances,
             needsComplex)
         {
@@ -95,7 +97,7 @@ public static class BasicLatinShaper
     /// Applies GSUB format 4 (ligature substitution) lookups for features
     /// like 'liga' and 'clig'. Modifies the glyph list in-place.
     /// </summary>
-    private static void ApplyLigatures(Typeface typeface, List<ushort> glyphIds)
+    private static void ApplyLigatures(Typeface typeface, GlyphListAdapter adapter)
     {
         var gsub = typeface.GSUBTable;
         if (gsub?.LookupList == null) return;
@@ -115,7 +117,6 @@ public static class BasicLatinShaper
         }
         if (ligatureLookups.Count == 0) return;
 
-        var adapter = new GlyphListAdapter(glyphIds);
         for (int lookupIndex = 0; lookupIndex < gsub.LookupList.Count; lookupIndex++)
         {
             if (!ligatureLookups.Contains(lookupIndex)) continue;
@@ -157,11 +158,11 @@ public static class BasicLatinShaper
     /// <summary>
     /// Applies legacy kern-table adjustments to the advance widths.
     /// </summary>
-    private static void ApplyLegacyKerning(Typeface typeface, List<ushort> glyphIds, int[] advances)
+    private static void ApplyLegacyKerning(Typeface typeface, ushort[] glyphIds, int[] advances)
     {
         if (typeface.KernTable == null) return; // No kerning data available
 
-        for (int i = 0; i < glyphIds.Count - 1; i++)
+        for (int i = 0; i < glyphIds.Length - 1; i++)
         {
             ushort left = glyphIds[i];
             ushort right = glyphIds[i + 1];
@@ -241,17 +242,17 @@ public static class BasicLatinShaper
     /// </summary>
     private sealed class GlyphListAdapter : Tables.AdvancedLayout.IGlyphIndexList
     {
-        private readonly List<ushort> _glyphs;
+        private ushort[] _glyphs;
         private int _gapStart;
         private int _gapEnd;
 
-        public GlyphListAdapter(List<ushort> glyphs)
+        public GlyphListAdapter(ushort[] glyphs)
         {
             _glyphs = glyphs;
-            _gapStart = _gapEnd = glyphs.Count;
+            _gapStart = _gapEnd = glyphs.Length;
         }
 
-        public int Count => _glyphs.Count - (_gapEnd - _gapStart);
+        public int Count => _glyphs.Length - (_gapEnd - _gapStart);
 
         public ushort this[int index] => _glyphs[PhysicalIndex(index)];
 
@@ -273,7 +274,7 @@ public static class BasicLatinShaper
             MoveGap(index);
             _gapEnd += removeLen;
             EnsureGap(1);
-            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs)[_gapStart++] = newGlyphIndex;
+            _glyphs[_gapStart++] = newGlyphIndex;
         }
 
         /// <summary>Remove 1 glyph at 'index', insert multiple glyphs.</summary>
@@ -284,8 +285,7 @@ public static class BasicLatinShaper
             MoveGap(index);
             _gapEnd++;
             EnsureGap(newGlyphIndices.Length);
-            newGlyphIndices.AsSpan().CopyTo(
-                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs).Slice(_gapStart));
+            newGlyphIndices.AsSpan().CopyTo(_glyphs.AsSpan(_gapStart));
             _gapStart += newGlyphIndices.Length;
         }
 
@@ -304,7 +304,7 @@ public static class BasicLatinShaper
                 _gapStart = _gapEnd = index;
                 return;
             }
-            Span<ushort> buffer = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs);
+            Span<ushort> buffer = _glyphs;
             if (index < _gapStart)
             {
                 int count = _gapStart - index;
@@ -325,42 +325,50 @@ public static class BasicLatinShaper
         {
             int extra = required - (_gapEnd - _gapStart);
             if (extra <= 0) return;
-            int oldSize = _glyphs.Count;
+            int oldSize = _glyphs.Length;
             int growth = Math.Max(extra, Math.Min(int.MaxValue - oldSize, Math.Max(4, oldSize / 2)));
             if (growth > int.MaxValue - oldSize)
                 throw new OverflowException("The glyph buffer is too large.");
-            System.Runtime.InteropServices.CollectionsMarshal.SetCount(_glyphs, oldSize + growth);
-            Span<ushort> buffer = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_glyphs);
-            buffer.Slice(_gapEnd, oldSize - _gapEnd).CopyTo(buffer.Slice(_gapEnd + growth));
+            var expanded = new ushort[oldSize + growth];
+            _glyphs.AsSpan(0, _gapStart).CopyTo(expanded);
+            _glyphs.AsSpan(_gapEnd).CopyTo(expanded.AsSpan(_gapEnd + growth));
+            _glyphs = expanded;
             _gapEnd += growth;
         }
 
         public void Compact()
         {
             MoveGap(Count);
-            System.Runtime.InteropServices.CollectionsMarshal.SetCount(_glyphs, _gapStart);
+            if (_gapStart != _glyphs.Length)
+                Array.Resize(ref _glyphs, _gapStart);
             _gapEnd = _gapStart;
+        }
+
+        public ushort[] CompactAndGetBuffer()
+        {
+            Compact();
+            return _glyphs;
         }
     }
 
     private sealed class PositionedGlyphs : IGlyphPositions
     {
         private readonly Typeface _typeface;
-        private readonly List<ushort> _glyphIds;
+        private readonly ushort[] _glyphIds;
         private readonly int[] _advances;
 
-        public PositionedGlyphs(Typeface typeface, List<ushort> glyphIds, int[] advances)
+        public PositionedGlyphs(Typeface typeface, ushort[] glyphIds, int[] advances)
         {
             _typeface = typeface;
             _glyphIds = glyphIds;
             _advances = advances;
-            XOffsets = new int[glyphIds.Count];
-            YOffsets = new int[glyphIds.Count];
+            XOffsets = new int[glyphIds.Length];
+            YOffsets = new int[glyphIds.Length];
         }
 
         public int[] XOffsets { get; }
         public int[] YOffsets { get; }
-        public int Count => _glyphIds.Count;
+        public int Count => _glyphIds.Length;
 
         public GlyphClassKind GetGlyphClassKind(int index) =>
             _typeface.GetGlyph(_glyphIds[index]).GlyphClass;

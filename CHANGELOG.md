@@ -40,6 +40,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Avoid repeated accumulated-outline array copying when assembling multi-component TrueType glyphs; the one-component path and composite safety budgets remain unchanged.
 - Reduce repeated glyph-buffer copying during basic shaping of long ligature-heavy text, preserving substitution order and positioning.
 - Reduce temporary allocations in opt-in GPOS feature selection and skip constructing the GSUB glyph adapter when no `liga`/`clig` lookups are selected; shaping results are unchanged.
+- Reuse the initial shaping glyph buffer as the returned glyph array when substitutions do not change its length, avoiding an intermediate list and result copy.
 - Decode TrueType simple-glyph coordinates directly into point storage, reducing temporary loading allocations without changing valid-font outlines.
 - Reduce source-byte capture allocations for standard memory streams and files up to 64 MiB, retaining existing subsetting and stream ownership behavior.
 - GPOS records use compact value storage and the basic shaper reuses its glyph-list adapter. A reproducible three-font profiling harness compares full and advanced-layout-skipped reads under `tools/OpenFontSharp.Benchmarks`.
