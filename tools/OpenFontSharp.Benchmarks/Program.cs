@@ -11,6 +11,7 @@ string root = args.Length == 0 ? Directory.GetCurrentDirectory() : Path.GetFullP
 bool longShaping = args.Length > 1 && args[1] == "--long-shaping";
 bool woff2Loading = args.Length > 1 && args[1] == "--woff2-loading";
 bool trueTypeLoading = args.Length > 1 && args[1] == "--truetype-loading";
+bool alignmentLoading = args.Length > 1 && args[1] == "--alignment-loading";
 string fonts = Path.Combine(root, "src", "OpenFontSharp.Tests", "Resources", "Fonts");
 string[] paths =
 [
@@ -28,6 +29,30 @@ if (trueTypeLoading)
             ?? throw new InvalidDataException("Font failed to load.");
         Console.WriteLine($"\n{Path.GetFileName(path)} ({bytes.Length} bytes)");
         Measure("load/TrueType/no-advanced-layout", 300, () => LoadTrueTypeFont());
+    }
+    return;
+}
+if (alignmentLoading)
+{
+    foreach (string path in paths.Take(2))
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        Typeface Load(bool align) => new OpenFontReader().ReadWithOptions(new MemoryStream(bytes),
+            new FontReadOptions
+            {
+                SkipTableGroups = FontTableGroups.AdvancedLayout,
+                AlignCompositePoints = align
+            }) ?? throw new InvalidDataException("Font failed to load.");
+        Typeface disabled = Load(false);
+        Typeface enabled = Load(true);
+        if (enabled.GlyphCount != disabled.GlyphCount ||
+            enabled.GetGlyphIndex('A') != disabled.GetGlyphIndex('A'))
+            throw new InvalidDataException("Alignment mode changed the typeface metadata.");
+        Console.WriteLine($"\n{Path.GetFileName(path)} ({bytes.Length} bytes)");
+        Measure("load/TrueType/alignment-disabled", 100, () => Load(false));
+        Measure("load/TrueType/alignment-enabled", 100, () => Load(true));
+        GC.KeepAlive(disabled);
+        GC.KeepAlive(enabled);
     }
     return;
 }

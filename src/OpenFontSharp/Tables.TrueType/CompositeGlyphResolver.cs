@@ -129,7 +129,8 @@ namespace OpenFontSharp.Tables.TrueType
             if (!Glyf.HasFlag(component.Flags, Flags.MORE_COMPONENTS))
             {
                 Glyph singleResult = Glyph.TtfOutlineGlyphClone(source, glyphIndex);
-                PositionComponent(null, 0, false, singleResult, component);
+                PositionComponent(null, 0, false, singleResult, component,
+                    singleResult.GlyphPoints!.Length, glyphIndex);
                 if (hasInstructions)
                     singleResult.GlyphInstructions = ReadCompositeInstructions(end);
                 _compositePoints += singleResult.GlyphPoints!.Length;
@@ -178,7 +179,8 @@ namespace OpenFontSharp.Tables.TrueType
                     component = components[i];
                     source = ResolveComponent(component.GlyphIndex, depth);
                     Glyph positioned = Glyph.TtfOutlineGlyphClone(source, glyphIndex);
-                    PositionComponent(combinedPoints, pointOffset, result != null, positioned, component);
+                    PositionComponent(combinedPoints, pointOffset, result != null, positioned, component,
+                        pointCount, glyphIndex);
                     bool omitEmptyAttachment = result != null && _alignPoints &&
                         component.IsPointAttachment && positioned.GlyphPoints!.Length == 0;
                     if (result == null)
@@ -257,7 +259,8 @@ namespace OpenFontSharp.Tables.TrueType
         }
 
         void PositionComponent(GlyphPointF[]? accumulatedPoints, int accumulatedPointCount,
-            bool hasAccumulated, Glyph child, CompositeComponent component)
+            bool hasAccumulated, Glyph child, CompositeComponent component, int totalPointCount,
+            ushort parentGlyphIndex)
         {
             if (!component.IsPointAttachment)
             {
@@ -272,15 +275,24 @@ namespace OpenFontSharp.Tables.TrueType
                 return;
             if (!hasAccumulated)
                 throw new InvalidDataException("The first composite component must use an XY offset.");
-            GlyphPointF[] parentPoints = accumulatedPoints!;
             GlyphPointF[] childPoints = child.GlyphPoints!;
-            if ((uint)component.Argument1 >= (uint)accumulatedPointCount)
+            float parentX, parentY;
+            if (component.Argument1 < accumulatedPointCount)
             {
-                if (component.Argument1 >= accumulatedPointCount && component.Argument1 - accumulatedPointCount < 4)
-                    throw new OpenFontNotSupportedException("Composite attachment to a parent phantom point is not supported.");
+                GlyphPointF parent = accumulatedPoints![component.Argument1];
+                parentX = parent.X;
+                parentY = parent.Y;
+            }
+            else if (component.Argument1 >= totalPointCount &&
+                component.Argument1 - totalPointCount < 4)
+            {
+                (parentX, parentY) = GetPhantomPoint(parentGlyphIndex,
+                    component.Argument1 - totalPointCount);
+            }
+            else
+            {
                 throw new InvalidDataException("Composite attachment point is out of range.");
             }
-            GlyphPointF parent = parentPoints[component.Argument1];
             float childX, childY;
             if (component.Argument2 < childPoints.Length)
             {
@@ -301,7 +313,7 @@ namespace OpenFontSharp.Tables.TrueType
                 if (component.HasTransform)
                     Transform(child, component);
             }
-            OffsetAttachedGlyph(child, parent.X - childX, parent.Y - childY);
+            OffsetAttachedGlyph(child, parentX - childX, parentY - childY);
         }
 
         static Bounds UnionBounds(Bounds first, Bounds second)
