@@ -20,6 +20,7 @@ string[] paths =
 const string unit = "office affinity AV To ";
 string text = string.Concat(Enumerable.Repeat(unit, 4));
 var options = new ShapingOptions { EnableGposPositioning = true };
+var noGposOptions = new ShapingOptions { EnableGposPositioning = false };
 Console.WriteLine($"Runtime: {Environment.Version}; OS: {Environment.OSVersion}; {text.Length} characters");
 Console.WriteLine("Median (min..max) of five batches; managed bytes are per operation on the calling thread.");
 foreach (string path in paths)
@@ -50,6 +51,7 @@ foreach (string path in paths)
     Measure("load/buffered-memory-stream", 30, () => LoadBuffered());
     Measure("load/no-advanced-layout", 30, () => LoadWithoutAdvancedLayout());
     Measure("shape", 1000, () => BasicLatinShaper.Shape(face, text, options));
+    Measure("shape/no-gpos", 1000, () => BasicLatinShaper.Shape(face, text, noGposOptions));
     if (longShaping)
     {
         const string ligatureUnit = "ffiffiffiffiffiffiffiff";
@@ -57,7 +59,9 @@ foreach (string path in paths)
         string ligatures = string.Concat(Enumerable.Repeat(ligatureUnit, (32768 + ligatureUnit.Length - 1) / ligatureUnit.Length))[..32768];
         string plain = string.Concat(Enumerable.Repeat(plainUnit, (32768 + plainUnit.Length - 1) / plainUnit.Length))[..32768];
         Measure("shape/long-ligatures", 5, () => BasicLatinShaper.Shape(face, ligatures, options));
+        Measure("shape/long-ligatures/no-gpos", 5, () => BasicLatinShaper.Shape(face, ligatures, noGposOptions));
         Measure("shape/long-plain", 5, () => BasicLatinShaper.Shape(face, plain, options));
+        Measure("shape/long-plain/no-gpos", 5, () => BasicLatinShaper.Shape(face, plain, noGposOptions));
     }
     Measure("subset", 30, () => FontSubsetter.Subset(face, glyphs, true));
 

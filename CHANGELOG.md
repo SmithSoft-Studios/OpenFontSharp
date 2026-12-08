@@ -33,6 +33,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 ### Performance
 - Reuse captured WOFF2 bytes for decoding standard memory and file streams, avoiding an extra source copy without changing source ownership.
 - Reduce repeated glyph-buffer copying during basic shaping of long ligature-heavy text, preserving substitution order and positioning.
+- Reduce temporary allocations in opt-in GPOS feature selection and skip constructing the GSUB glyph adapter when no `liga`/`clig` lookups are selected; shaping results are unchanged.
 - Decode TrueType simple-glyph coordinates directly into point storage, reducing temporary loading allocations without changing valid-font outlines.
 - Reduce source-byte capture allocations for standard memory streams and files up to 64 MiB, retaining existing subsetting and stream ownership behavior.
 - GPOS records use compact value storage and the basic shaper reuses its glyph-list adapter. A reproducible three-font profiling harness compares full and advanced-layout-skipped reads under `tools/OpenFontSharp.Benchmarks`.
