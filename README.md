@@ -68,6 +68,8 @@ Cyclic or out-of-range TrueType composite references and truncated component rec
 Cmap formats 0, 6, 12 and 14 are checked against their declared subtable and enclosing table lengths. Format 14 is limited to 4,096 selector records and 1,114,112 total default-range and non-default-mapping records per subtable. Malformed or excessive data is rejected with `InvalidDataException`.
 Automated format-14 tests include a small SIL OFL Noto Sans CJK-derived fixture and independent variation-sequence reference values.
 
+The `gvar` reader consumes the required `glyphCount + 1` offsets, including the terminal offset, and treats equal adjacent offsets as glyphs with no variation data. Offsets and tuple payloads are bounded by the table and each glyph record. A real, renamed Reem Kufi Fun variable-font subset checks every glyph's default outline and horizontal metrics against a fontTools reference; malformed ranges, long offsets and read-then-subset behavior are also tested.
+
 ### Preview a font collection and select a member
 
 ```csharp

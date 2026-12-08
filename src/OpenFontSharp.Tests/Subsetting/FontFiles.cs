@@ -19,6 +19,7 @@ internal static class FontFiles
     public const string Cff2Moves = "OTF/source-serif-cff2/OpenFontSharp-Test-CFF2-Moves.otf";
     public const string BitmapFlags = "TTF/noto-cblc/OpenFontSharp-Noto-Flags.ttf";
     public const string Cmap14 = "OTF/noto-cmap14/OpenFontSharp-Cmap14-Reference.otf";
+    public const string GvarEmptyRanges = "TTF/reem-kufi-gvar/OpenFontSharp-Gvar-Test.ttf";
     public const string RobotoCollection = "TTC/Roboto-RegularBold.ttc";
     public const string RobotoWoff = "WOFF/Roboto-Regular.woff";
     public const string GreatVibesWoff = "WOFF/GreatVibes-Regular.woff";

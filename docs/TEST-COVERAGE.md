@@ -28,6 +28,7 @@ On Windows with Docker Desktop Linux containers and .NET 10.0.15, the 78-case ca
 | TrueType reading and previews | `OpenFontReaderTests.Read_RobotoTtf_ReturnsTypefaceWithMetrics`, `ReadPreview_RobotoTtf_ReturnsAllFonts`; real Roboto (Apache-2.0) | No general malformed-sfnt reader matrix |
 | TrueType simple glyph decoding | `SimpleGlyphDecodingTests` covers repeated flags, byte and signed-word deltas, exact record boundaries, subsetting and a large-glyph allocation regression. The Roboto TTF and WOFF2 are checked against the bundled fontTools reference | Synthetic truncations at each field boundary and a `loca`-truncated Roboto glyph are rejected; invalid flag repeats and contour endpoint ordering are rejected. This is not exhaustive TrueType validation |
 | TrueType composite safety | `CompositeGlyphSafetyTests`: invalid references, cycles, nested/shared components, truncation and expansion limits; `Woff2RealFixtureTests.RealRobotoWoff2_ConvertsToTheSameGlyphsAsTheTtf` compares real Roboto to fontTools | Other `glyf` malformed-input cases are not exhaustive |
+| TrueType `gvar` reader | `GvarReaderTests` uses a reduced Reem Kufi Fun variable font (SIL OFL 1.1) with first, middle and last empty glyph ranges; default outlines, on-curve flags, endpoints, advances and bearings are compared for every glyph against fontTools 4.60.2. A converted long-offset array is also read and compared; a typeface read-then-subset interaction preserves mapped outlines and metrics | Descending and out-of-range offsets, a truncated glyph record and a truncated offset array throw `InvalidDataException`; variation-group skipping is checked. This does not independently verify non-default variable-instance interpolation |
 | Table range safety | `FuzzSmokeTests.StructuredMutationsProduceRejectedRobotoInputs` uses Roboto (Apache-2.0) with out-of-range `glyf` offsets and lengths | Checks apply when standard sfnt tables are loaded; the smoke campaign is not exhaustive |
 | CFF move operand safety | `FuzzSmokeTests.CffMoveWithInvalidOperandsIsRejectedInEveryConfiguration` mutates Great Vibes (OFL-1.1) | Other Type 2 operator operand counts are not exhaustively checked |
 | Point-attached components | `PointAttachedCompositeTests`: opt-in outline and child-phantom alignment, transformed and nested metric sources, vertical metrics, subsetting/restore, early instruction flags and modified Roboto reference | No naturally point-attached real-font fixture; parent phantom, hinted and variable-instance attachment remain unsupported |
@@ -98,5 +99,8 @@ Source Han CID subset is derived from Source Han Sans JP Regular at the pinned u
 revision (OFL-1.1). Each fixture directory records its source, generation details and
 license. The Noto Emoji COLR v1 and Noto Sans CJK JP cmap format-14 subsets also include their pinned sources, generation
 commands and OFL-1.1 licenses. The Source Serif 4 CFF2 and Noto Color Emoji Flags bitmap subsets
-likewise document their sources, modifications and licenses. The Reem Kufi Fun COLR v0 fixture documents its source, default instantiation and subset generation. The `seac` and EBLC gaps above are intentional evidence
+likewise document their sources, modifications and licenses. The Reem Kufi Fun COLR v0
+fixture documents its source, default instantiation and subset generation; its `gvar`
+fixture records its pinned source, generation details and license. The `seac` and EBLC
+gaps above are intentional evidence
 limitations, not claims of interoperability with unsupported real fonts.
