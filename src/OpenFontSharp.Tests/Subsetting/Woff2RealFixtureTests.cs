@@ -67,6 +67,7 @@ public class Woff2RealFixtureTests
             converted.GetGlyphIndex(codePoint).Should().Be(original.GetGlyphIndex(codePoint));
 
         CompareWithFontToolsOutlineReference(converted);
+        CompareWithFontToolsOutlineReference(original);
     }
 
     private static void CompareWithFontToolsOutlineReference(Typeface font)
