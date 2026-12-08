@@ -165,7 +165,7 @@ Bitmap-only EBLC/EBDT (version 2.0) and CBLC/CBDT (version 3.0) fonts support in
 
 Unsupported bitmap index/image formats (including composite EBDT image formats 8/9), versions, or bit depths throw a specific `OpenFontNotSupportedException`. Invalid ranges, truncated images, offsets outside their own tables, and excessive counts throw `InvalidDataException`, not array-index exceptions. Location tables are capped at 64 MiB, data tables at 256 MiB, strikes at 1,024, index subtables per strike at 65,536, and indexed glyph slots across strikes at 1,048,576. Per-strike glyph IDs are 16-bit and must fit `maxp.numGlyphs`.
 
-Colour/bitmap rendering and colour/bitmap-aware subsetting remain out of scope. Outline subsets drop these tables; bitmap-only fonts are returned whole by the subsetter. Synthetic tests verify reading and malformed-data handling, not visual rendering or real-world colour font interoperability.
+Colour/bitmap rendering and colour/bitmap-aware subsetting remain out of scope. Outline subsets drop these tables; bitmap-only fonts are returned whole by the subsetter. A Noto Color Emoji Flags CBLC/CBDT subset checks bitmap metrics and PNG payloads against fontTools; synthetic tests cover other formats and malformed data. This does not verify visual rendering.
 
 ## Subset Unicode cmap
 
@@ -191,6 +191,7 @@ Synthetic tests verify known coordinates and advances, IUP, shared and intermedi
 - The `FontInfo` text measurement overload is a legacy character-indexed width helper; use the `Typeface` overload for cmap-based measurement.
 - Subset output has no normal Unicode cmap coverage unless explicitly enabled as above, and always drops layout tables.
 - CFF1 subsetting supports name-keyed and CID-keyed fonts (FDSelect formats 0 and 3) and glyphs using the deprecated `seac` operator (components are retained); CFF2 fonts are subset to their default instance and written as static CFF1; Type 1 charstrings are not subset.
+- CFF outline translation does not consistently emit contour-close callbacks before every moveto; see [#71](https://github.com/SmithSoft-Studios/OpenFontSharp/issues/71).
 
 `ToUnicodeCMapBuilder` accepts a Unicode scalar or a non-empty scalar sequence per CID, including supplementary-plane characters. Destinations are written as UTF-16BE without a BOM, and valid consecutive mappings may be emitted as `bfrange`; CMap blocks are limited to 100 entries.
 
@@ -201,7 +202,7 @@ See the [README examples](../README.md) for choosing an appropriate workflow. Th
 The [test coverage matrix](TEST-COVERAGE.md) records the current test methods and distinguishes
 synthetic coverage from real-font and independent-reference evidence. It includes a real
 Source Han CID-keyed CFF subset, HarfBuzz positioning expectations, and a real-font Unicode
-cmap subset test. A small Noto Emoji COLR v1 subset (SIL OFL 1.1) covers outline/metrics/cmap loading and outline-only subsetting; its COLR version, base counts and v0 section were inspected with fontTools 4.60.2. The repository has no real `seac`, CFF2 variable, COLR v0, or EBLC/CBLC
-fixture; those paths are covered with synthetic data only. The real variable-font fixture set
+cmap subset test. A small Noto Emoji COLR v1 subset (SIL OFL 1.1) covers outline/metrics/cmap loading and outline-only subsetting; its COLR version, base counts and v0 section were inspected with fontTools 4.60.2. Real Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets add default-instance and bitmap-data evidence. The repository has no real `seac`, COLR v0, or EBLC/EBDT
+fixture; those paths are covered with synthetic data only. The real TrueType variable-font fixture set
 does not contain a second font with a different axis layout. CI runs the suite in both Debug
 and Release.
