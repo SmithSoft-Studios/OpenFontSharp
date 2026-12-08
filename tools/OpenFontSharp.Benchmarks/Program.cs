@@ -13,6 +13,7 @@ bool woff2Loading = args.Length > 1 && args[1] == "--woff2-loading";
 bool trueTypeLoading = args.Length > 1 && args[1] == "--truetype-loading";
 bool alignmentLoading = args.Length > 1 && args[1] == "--alignment-loading";
 bool shapingScaling = args.Length > 1 && args[1] == "--shaping-scaling";
+bool sourceRetention = args.Length > 1 && args[1] == "--source-retention";
 string fonts = Path.Combine(root, "src", "OpenFontSharp.Tests", "Resources", "Fonts");
 string[] paths =
 [
@@ -54,6 +55,32 @@ if (alignmentLoading)
         Measure("load/TrueType/alignment-enabled", 100, () => Load(true));
         GC.KeepAlive(disabled);
         GC.KeepAlive(enabled);
+    }
+    return;
+}
+if (sourceRetention)
+{
+    foreach (string path in paths)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        Typeface Load(bool retain) => new OpenFontReader().ReadWithOptions(new MemoryStream(bytes),
+            new FontReadOptions { RetainOriginalFontData = retain })
+            ?? throw new InvalidDataException("Font failed to load.");
+        Typeface retained = Load(true);
+        Typeface omitted = Load(false);
+        if (retained.GetOriginalFontData()?.Length != bytes.Length ||
+            omitted.GetOriginalFontData() is not null ||
+            retained.GlyphCount != omitted.GlyphCount ||
+            retained.GetGlyphIndex('A') != omitted.GetGlyphIndex('A'))
+            throw new InvalidDataException("Source-retention option changed the typeface or retained-data contract.");
+
+        Console.WriteLine($"\n{Path.GetFileName(path)} ({bytes.Length} source bytes, {retained.GlyphCount} glyphs)");
+        Measure("load/source-retained", 30, () => Load(true));
+        Measure("load/source-not-retained", 30, () => Load(false));
+        MeasureRetained("source-retained", () => Load(true));
+        MeasureRetained("source-not-retained", () => Load(false));
+        GC.KeepAlive(retained);
+        GC.KeepAlive(omitted);
     }
     return;
 }

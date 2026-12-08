@@ -6,6 +6,8 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Added
 - Add an optional `--truetype-loading` benchmark mode that isolates real-font glyph loading from advanced-layout table parsing.
+- Add `FontReadOptions.RetainOriginalFontData` as an opt-in way to skip retaining source bytes when typeface-based subsetting is not needed.
+- Add an optional `--source-retention` benchmark mode comparing load allocations and retained memory with source retention enabled and disabled.
 - Add an optional `--shaping-scaling` benchmark mode for GPOS and non-GPOS text sizes with plain and ligature-heavy inputs.
 - A licensed real-font-derived COLR v0/CPAL fixture with fontTools comparisons, including layer order, foreground color, palette and subset interactions.
 - Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.

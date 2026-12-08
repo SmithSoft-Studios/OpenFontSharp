@@ -31,9 +31,10 @@ public enum CharacterMapMode
     Unicode = 1
 }
 
-/// <summary>Options for reading a typeface and selectively loading optional font tables.</summary>
+/// <summary>Options for reading a typeface, retaining source bytes, and selectively loading optional font tables.</summary>
 /// <remarks>
 /// Required metadata, character maps, horizontal metrics, and outline data are always loaded.
+/// Original font bytes are retained by default for typeface-based subsetting.
 /// The default skips no tables. Tables deliberately skipped are reported by
 /// <see cref="Typeface.WasTableSkipped(string)"/>.
 /// </remarks>
@@ -49,6 +50,14 @@ public sealed class FontReadOptions
         FontTableGroups.Math |
         FontTableGroups.Hinting |
         FontTableGroups.VerticalMetrics;
+
+    /// <summary>Gets or initializes whether to retain a detached copy of the original font bytes; defaults to true.</summary>
+    /// <remarks>
+    /// Set to false to reduce retained memory when the typeface will not be subset from its source.
+    /// <see cref="Typeface.GetOriginalFontData"/> then returns null, and typeface-based subsetting is unavailable.
+    /// WOFF2 decoding may still use temporary source data.
+    /// </remarks>
+    public bool RetainOriginalFontData { get; init; } = true;
 
     /// <summary>Gets or initializes the optional table groups to omit.</summary>
     public FontTableGroups SkipTableGroups { get; init; }
