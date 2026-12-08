@@ -555,7 +555,8 @@ namespace OpenFontSharp
                     restoredVerticalMetrics = rd.Read(new VerticalMetrics(restoredVerticalHeader.NumOfLongVerMetrics, typeface.MaxProfile.GlyphCount));
             }
             Glyf? glyf = ticket.HasTtf ? rd.ReadRequired(new Glyf(glyphLocations!, typeface._alignCompositePoints,
-                typeface.CompositeHorizontalMetrics, restoredVerticalMetrics)) : null;
+                typeface.CompositeHorizontalMetrics, restoredVerticalMetrics,
+                typeface._useHalfAdvanceWidthForVerticalPhantomX)) : null;
 
             typeface.GaspTable = ticket.GaspTable ? rd.Read(new Gasp()) : null;
 
@@ -724,8 +725,10 @@ namespace OpenFontSharp
             //2.1 True type font
 
             GlyphLocations? glyphLocations = rd.Read(new GlyphLocations(maxProfile.GlyphCount, head.WideGlyphLocations));
-            Glyf? glyf = rd.Read(new Glyf(glyphLocations!, readOptions.AlignCompositePoints, horizontalMetrics, verticalMetrics));
+            Glyf? glyf = rd.Read(new Glyf(glyphLocations!, readOptions.AlignCompositePoints, horizontalMetrics,
+                verticalMetrics, readOptions.UseHalfAdvanceWidthForVerticalPhantomX));
             typeface._alignCompositePoints = readOptions.AlignCompositePoints;
+            typeface._useHalfAdvanceWidthForVerticalPhantomX = readOptions.UseHalfAdvanceWidthForVerticalPhantomX;
             Gasp? gaspTable = (readOptions.SkipTableGroups & FontTableGroups.Hinting) == 0 ? rd.Read(new Gasp()) : null;
             COLR? colr = (readOptions.SkipTableGroups & FontTableGroups.Color) == 0 ? rd.Read(new COLR()) : null;
             CPAL? cpal = (readOptions.SkipTableGroups & FontTableGroups.Color) == 0 ? rd.Read(new CPAL()) : null;

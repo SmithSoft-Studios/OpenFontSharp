@@ -77,6 +77,7 @@ namespace OpenFontSharp.Tables.TrueType
         readonly GlyphLocations _locations;
         readonly uint _tableOffset;
         readonly bool _alignPoints;
+        readonly bool _useHalfAdvanceWidthForVerticalPhantomX;
         readonly Glyph _emptyGlyph;
         readonly bool[] _active;
         readonly int[] _depths;
@@ -88,7 +89,7 @@ namespace OpenFontSharp.Tables.TrueType
         long _workBytes;
 
         public CompositeGlyphResolver(BinaryReader reader, Glyph[] glyphs, GlyphLocations locations,
-            uint tableOffset, bool alignPoints, Glyph emptyGlyph,
+            uint tableOffset, bool alignPoints, bool useHalfAdvanceWidthForVerticalPhantomX, Glyph emptyGlyph,
             HorizontalMetrics? horizontalMetrics, VerticalMetrics? verticalMetrics)
         {
             _reader = reader;
@@ -96,6 +97,7 @@ namespace OpenFontSharp.Tables.TrueType
             _locations = locations;
             _tableOffset = tableOffset;
             _alignPoints = alignPoints;
+            _useHalfAdvanceWidthForVerticalPhantomX = useHalfAdvanceWidthForVerticalPhantomX;
             _emptyGlyph = emptyGlyph;
             _horizontalMetrics = horizontalMetrics;
             _verticalMetrics = verticalMetrics;
@@ -332,7 +334,15 @@ namespace OpenFontSharp.Tables.TrueType
                 if (_verticalMetrics == null)
                     throw new OpenFontNotSupportedException("Vertical metrics are required for vertical phantom-point attachment.");
                 VerticalMetrics.AdvanceHeightAndTopSideBearing metric = _verticalMetrics.GetMetric(source, _reader);
-                return (0, bounds.YMax + metric.topSideBearing - (index == 3 ? metric.advanceHeight : 0));
+                float x = 0;
+                if (_useHalfAdvanceWidthForVerticalPhantomX)
+                {
+                    if (_horizontalMetrics == null)
+                        throw new OpenFontNotSupportedException("Horizontal metrics are required for vertical phantom-point attachment.");
+                    _horizontalMetrics.GetHMetric(source, out ushort advance, out _);
+                    x = advance / 2f;
+                }
+                return (x, bounds.YMax + metric.topSideBearing - (index == 3 ? metric.advanceHeight : 0));
             }
             finally
             {

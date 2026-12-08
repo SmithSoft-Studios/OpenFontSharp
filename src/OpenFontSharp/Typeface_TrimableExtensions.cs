@@ -95,6 +95,7 @@ partial class Typeface
 {
   internal TrimMode _typefaceTrimMode;
   internal bool _alignCompositePoints;
+  internal bool _useHalfAdvanceWidthForVerticalPhantomX;
 
 
   internal RestoreTicket? TrimDownAndRemoveGlyphBuildingDetail()
