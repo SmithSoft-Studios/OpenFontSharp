@@ -872,7 +872,9 @@ namespace OpenFontSharp.Tables.CFF
         }
         string? GetSid(int sid)
         {
-            if (sid <= Cff1FontSet.N_STD_STRINGS)
+            if (sid < 0)
+                throw new InvalidDataException("A CFF String ID is negative.");
+            if (sid < Cff1FontSet.s_StdStrings.Length)
             {
                 //use standard name
                 //TODO: review here
@@ -880,17 +882,15 @@ namespace OpenFontSharp.Tables.CFF
             }
             else
             {
-                string[] strings = _uniqueStringTable ?? throw new NullReferenceException("The CFF String INDEX is absent.");
+                string[]? strings = _uniqueStringTable;
+                if (strings is null)
+                    return null;
                 if (sid - Cff1FontSet.N_STD_STRINGS - 1 < strings.Length)
                 {
                     return strings[sid - Cff1FontSet.N_STD_STRINGS - 1];
                 }
                 else
                 {
-                    //skip this, 
-                    //eg. found in CID font,
-                    //we should provide this info later
-
                     return null;
                 }
             }

@@ -21,6 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Reject WOFF table ranges and original lengths outside representable bounds, CFF negative or out-of-range String IDs, and horizontal-metric glyph indices outside the glyph count with `InvalidDataException` (related to #58).
 - Subsetting rejects a short `hhea` table and table directory entries whose offset plus length overflows 32 bits with `InvalidDataException` instead of `ArgumentException` (related to #58). Valid subset output is unchanged.
 - Reject WOFF 1 files with no tables, implausible or overflowing declared table lengths, and truncated zlib table data with `InvalidDataException` before building output; valid WOFF decoding is unchanged. Relates to #58.
 - The font-input smoke memory control treats container exit 137 as the expected limit signal when Docker does not set `OOMKilled`. Campaign cases killed the same way still fail.

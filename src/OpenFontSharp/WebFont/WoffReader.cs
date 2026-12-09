@@ -288,6 +288,12 @@ namespace OpenFontSharp.WebFont
             //Each table directory entry specifies the size and location of a single font data table. 
 
             uint tableCount = (_header ?? throw new NullReferenceException("The WOFF header has not been read.")).numTables;
+            if (tableCount == 0)
+                throw new InvalidDataException("A WOFF file must contain at least one table.");
+            if ((ulong)tableCount * 20UL > (ulong)Math.Max(0, reader.BaseStream.Length - reader.BaseStream.Position))
+                throw new InvalidDataException("The WOFF table directory is truncated.");
+            if (_header.totalSfntSize > int.MaxValue)
+                throw new InvalidDataException("The decompressed WOFF sfnt size is too large.");
             //tableDirs = new WoffTableDirectory[tableCount];
             long expectedStartAt = 0;
 
@@ -309,6 +315,13 @@ namespace OpenFontSharp.WebFont
                 table.compLength = reader.ReadUInt32();
                 table.origLength = reader.ReadUInt32();
                 table.origChecksum = reader.ReadUInt32();
+
+                if (table.origLength > int.MaxValue)
+                    throw new InvalidDataException("A WOFF table original length is too large.");
+                if (table.offset > reader.BaseStream.Length)
+                    throw new InvalidDataException("A WOFF table offset is outside the file.");
+                if ((ulong)table.offset + table.compLength > (ulong)reader.BaseStream.Length)
+                    throw new InvalidDataException("A WOFF table range is outside the file.");
 
                 table.ExpectedStartAt = expectedStartAt;
                 table.Name = Utils.TagToString(table.tag);
