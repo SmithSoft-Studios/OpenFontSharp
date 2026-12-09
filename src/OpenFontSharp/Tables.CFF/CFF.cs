@@ -632,14 +632,16 @@ namespace OpenFontSharp.Tables.CFF
         }
 
         long _cffStartAt;
+        long _cffEndAt;
 
         int _charStringsOffset;
         int _charsetOffset;
         int _encodingOffset;
 
-        public void ParseAfterHeader(long cffStartAt, BinaryReader reader)
+        public void ParseAfterHeader(long cffStartAt, BinaryReader reader, long cffEndAt)
         {
             _cffStartAt = cffStartAt;
+            _cffEndAt = cffEndAt;
             _cff1FontSet = new Cff1FontSet();
             _cidFontInfo = new CIDFontInfo();
             _reader = reader;
@@ -745,7 +747,7 @@ namespace OpenFontSharp.Tables.CFF
             //the top-level dictionary of a PostScript font.
             //A font is identified by an entry in the Name INDEX and its data
             //is accessed via the corresponding Top DICT
-            CffIndexOffset[] offsets = ReadIndexDataOffsets() ?? throw new NullReferenceException("The CFF Top DICT INDEX is empty.");
+            CffIndexOffset[] offsets = ReadIndexDataOffsets() ?? throw new InvalidDataException("The CFF Top DICT INDEX is empty.");
 
             //9. Top DICT Data
             //The names of the Top DICT operators shown in 
@@ -911,49 +913,49 @@ namespace OpenFontSharp.Tables.CFF
                         break;
                     case "XUID": break;//nothing
                     case "version":
-                        _currentCff1Font.Version = GetSid((int)entry.operands[0]._realNumValue);
+                        _currentCff1Font.Version = GetSid((int)entry.OperandAt(0));
                         break;
                     case "Notice":
-                        _currentCff1Font.Notice = GetSid((int)entry.operands[0]._realNumValue);
+                        _currentCff1Font.Notice = GetSid((int)entry.OperandAt(0));
                         break;
                     case "Copyright":
-                        _currentCff1Font.CopyRight = GetSid((int)entry.operands[0]._realNumValue);
+                        _currentCff1Font.CopyRight = GetSid((int)entry.OperandAt(0));
                         break;
                     case "FullName":
-                        _currentCff1Font.FullName = GetSid((int)entry.operands[0]._realNumValue);
+                        _currentCff1Font.FullName = GetSid((int)entry.OperandAt(0));
                         break;
                     case "FamilyName":
-                        _currentCff1Font.FamilyName = GetSid((int)entry.operands[0]._realNumValue);
+                        _currentCff1Font.FamilyName = GetSid((int)entry.OperandAt(0));
                         break;
                     case "Weight":
-                        _currentCff1Font.Weight = GetSid((int)entry.operands[0]._realNumValue);
+                        _currentCff1Font.Weight = GetSid((int)entry.OperandAt(0));
                         break;
                     case "UnderlinePosition":
-                        _currentCff1Font.UnderlinePosition = entry.operands[0]._realNumValue;
+                        _currentCff1Font.UnderlinePosition = entry.OperandAt(0);
                         break;
                     case "UnderlineThickness":
-                        _currentCff1Font.UnderlineThickness = entry.operands[0]._realNumValue;
+                        _currentCff1Font.UnderlineThickness = entry.OperandAt(0);
                         break;
                     case "FontBBox":
                         _currentCff1Font.FontBBox = new double[] {
-                            entry.operands[0]._realNumValue,
-                            entry.operands[1]._realNumValue,
-                            entry.operands[2]._realNumValue,
-                            entry.operands[3]._realNumValue};
+                            entry.OperandAt(0),
+                            entry.OperandAt(1),
+                            entry.OperandAt(2),
+                            entry.OperandAt(3)};
                         break;
                     case "CharStrings":
-                        _charStringsOffset = (int)entry.operands[0]._realNumValue;
+                        _charStringsOffset = (int)entry.OperandAt(0);
                         break;
                     case "charset":
-                        _charsetOffset = (int)entry.operands[0]._realNumValue;
+                        _charsetOffset = (int)entry.OperandAt(0);
                         break;
                     case "Encoding":
-                        _encodingOffset = (int)entry.operands[0]._realNumValue;
+                        _encodingOffset = (int)entry.OperandAt(0);
                         break;
                     case "Private":
                         //private DICT size and offset
-                        _privateDICTLen = (int)entry.operands[0]._realNumValue;
-                        _privateDICTOffset = (int)entry.operands[1]._realNumValue;
+                        _privateDICTLen = (int)entry.OperandAt(0);
+                        _privateDICTOffset = (int)entry.OperandAt(1);
                         break;
                     case "ROS":
                         //http://wwwimages.adobe.com/www.adobe.com/content/dam/acom/en/devnet/font/pdfs/5176.CFF.pdf
@@ -965,22 +967,22 @@ namespace OpenFontSharp.Tables.CFF
 
                         //see Adobe Cmap resource , https://github.com/adobe-type-tools/cmap-resources
 
-                        _cidFontInfo.ROS_Register = GetSid((int)entry.operands[0]._realNumValue);
-                        _cidFontInfo.ROS_Ordering = GetSid((int)entry.operands[1]._realNumValue);
-                        _cidFontInfo.ROS_Supplement = GetSid((int)entry.operands[2]._realNumValue);
+                        _cidFontInfo.ROS_Register = GetSid((int)entry.OperandAt(0));
+                        _cidFontInfo.ROS_Ordering = GetSid((int)entry.OperandAt(1));
+                        _cidFontInfo.ROS_Supplement = GetSid((int)entry.OperandAt(2));
 
                         break;
                     case "CIDFontVersion":
-                        _cidFontInfo.CIDFontVersion = entry.operands[0]._realNumValue;
+                        _cidFontInfo.CIDFontVersion = entry.OperandAt(0);
                         break;
                     case "CIDCount":
-                        _cidFontInfo.CIDFountCount = (int)entry.operands[0]._realNumValue;
+                        _cidFontInfo.CIDFountCount = (int)entry.OperandAt(0);
                         break;
                     case "FDSelect":
-                        _cidFontInfo.FDSelect = (int)entry.operands[0]._realNumValue;
+                        _cidFontInfo.FDSelect = (int)entry.OperandAt(0);
                         break;
                     case "FDArray":
-                        _cidFontInfo.FDArray = (int)entry.operands[0]._realNumValue;
+                        _cidFontInfo.FDArray = (int)entry.OperandAt(0);
                         break;
                 }
             }
@@ -1134,8 +1136,7 @@ namespace OpenFontSharp.Tables.CFF
                 int count = _reader.ReadByte() + 1;//since it not include first elem
                 do
                 {
-                    Cff1GlyphData d = cff1Glyphs[i]._cff1GlyphData ?? throw new NullReferenceException("CFF charset entries require CFF glyph data.");
-                    d.Name = GetSid(d.SIDName = (ushort)sid);
+                    AssignCharsetName(cff1Glyphs, i, sid);
 
                     count--;
                     i++;
@@ -1172,14 +1173,22 @@ namespace OpenFontSharp.Tables.CFF
                 int count = _reader.ReadUInt16() + 1;//since it not include first elem
                 do
                 {
-                    Cff1GlyphData d = cff1Glyphs[i]._cff1GlyphData ?? throw new NullReferenceException("CFF charset entries require CFF glyph data.");
-                    d.Name = GetSid(d.SIDName = (ushort)sid);
+                    AssignCharsetName(cff1Glyphs, i, sid);
 
                     count--;
                     i++;
                     sid++;
                 } while (count > 0);
             }
+        }
+
+        void AssignCharsetName(Glyph[] glyphs, int index, int sid)
+        {
+            if ((uint)index >= (uint)glyphs.Length)
+                throw new InvalidDataException("A CFF charset range exceeds the glyph count.");
+
+            Cff1GlyphData d = glyphs[index]._cff1GlyphData ?? throw new NullReferenceException("CFF charset entries require CFF glyph data.");
+            d.Name = GetSid(d.SIDName = (ushort)sid);
         }
         void ReadFDSelect()
         {
@@ -1363,7 +1372,7 @@ namespace OpenFontSharp.Tables.CFF
             if (_cidFontInfo.FDArray == 0) { return; }
             _reader.BaseStream.Position = _cffStartAt + _cidFontInfo.FDArray;
 
-            CffIndexOffset[] offsets = ReadIndexDataOffsets() ?? throw new NullReferenceException("The CID Font DICT INDEX is empty.");
+            CffIndexOffset[] offsets = ReadIndexDataOffsets() ?? throw new InvalidDataException("The CID Font DICT INDEX is empty.");
 
             List<FontDict> fontDicts = new List<FontDict>();
             _currentCff1Font._cidFontDict = fontDicts;
@@ -1384,11 +1393,11 @@ namespace OpenFontSharp.Tables.CFF
                     {
                         default: throw new OpenFontNotSupportedException();
                         case "FontName":
-                            name = (int)entry.operands[0]._realNumValue;
+                            name = (int)entry.OperandAt(0);
                             break;
                         case "Private": //private dic
-                            size = (int)entry.operands[0]._realNumValue;
-                            offset = (int)entry.operands[1]._realNumValue;
+                            size = (int)entry.OperandAt(0);
+                            offset = (int)entry.OperandAt(1);
                             break;
                     }
                 }
@@ -1414,7 +1423,7 @@ namespace OpenFontSharp.Tables.CFF
                         {
                             case "Subrs":
                                 {
-                                    int localSubrsOffset = (int)dicEntry.operands[0]._realNumValue;
+                                    int localSubrsOffset = (int)dicEntry.OperandAt(0);
                                     _reader.BaseStream.Position = _cffStartAt + fdict.PrivateDicOffset + localSubrsOffset;
                                     fdict.LocalSubr = ReadSubrBuffer();
                                 }
@@ -1535,7 +1544,7 @@ namespace OpenFontSharp.Tables.CFF
             //supported by this method. 
 
             _reader.BaseStream.Position = _cffStartAt + _charStringsOffset;
-            CffIndexOffset[] offsets = ReadIndexDataOffsets() ?? throw new NullReferenceException("The CFF CharStrings INDEX is empty.");
+            CffIndexOffset[] offsets = ReadIndexDataOffsets() ?? throw new InvalidDataException("The CFF CharStrings INDEX is empty.");
 
 
 #if DEBUG
@@ -1565,16 +1574,16 @@ namespace OpenFontSharp.Tables.CFF
                 byte[] buffer = _reader.ReadBytes(offset.len);
 #if DEBUG
                 //check
-                byte lastByte = buffer[offset.len - 1];
-                if (lastByte != (byte)Type2Operator1.endchar &&
-                    lastByte != (byte)Type2Operator1.callgsubr &&
-                    lastByte != (byte)Type2Operator1.callsubr)
+                if (buffer.Length == 0 ||
+                    (buffer[buffer.Length - 1] != (byte)Type2Operator1.endchar &&
+                    buffer[buffer.Length - 1] != (byte)Type2Operator1.callgsubr &&
+                    buffer[buffer.Length - 1] != (byte)Type2Operator1.callsubr))
                 {
                     //5177.Type2
                     //Note 6 The charstring itself may end with a call(g)subr; the subroutine must
                     //then end with an endchar operator
                     //endchar
-                    throw new Exception("invalid end byte?");
+                    throw new InvalidDataException("A CFF Type 2 charstring does not end with endchar or a subroutine call.");
                 }
 #endif
                 //now we can parse the raw glyph instructions 
@@ -1718,16 +1727,16 @@ namespace OpenFontSharp.Tables.CFF
                     {
                         case "Subrs":
                             {
-                                int localSubrsOffset = (int)dicEntry.operands[0]._realNumValue;
+                                int localSubrsOffset = (int)dicEntry.OperandAt(0);
                                 _reader.BaseStream.Position = _cffStartAt + _privateDICTOffset + localSubrsOffset;
                                 ReadLocalSubrs();
                             }
                             break;
                         case "defaultWidthX":
-                            _currentCff1Font._defaultWidthX = (int)dicEntry.operands[0]._realNumValue;
+                            _currentCff1Font._defaultWidthX = (int)dicEntry.OperandAt(0);
                             break;
                         case "nominalWidthX":
-                            _currentCff1Font._nominalWidthX = (int)dicEntry.operands[0]._realNumValue;
+                            _currentCff1Font._nominalWidthX = (int)dicEntry.OperandAt(0);
                             break;
                         default:
                             {
@@ -1785,15 +1794,17 @@ namespace OpenFontSharp.Tables.CFF
             List<CffDataDicEntry> dicData = new List<CffDataDicEntry>();
             while (_reader.BaseStream.Position < endBefore)
             {
-                CffDataDicEntry dicEntry = ReadEntry();
-                dicData.Add(dicEntry);
+                // Technical Note #5176 requires unrecognized operators to be ignored.
+                CffDataDicEntry? dicEntry = ReadEntry();
+                if (dicEntry != null)
+                    dicData.Add(dicEntry);
             }
             return dicData;
         }
 
 
 
-        CffDataDicEntry ReadEntry()
+        CffDataDicEntry? ReadEntry()
         {
             //-----------------------------
             //An operator is preceded by the operand(s) that 
@@ -1820,8 +1831,12 @@ namespace OpenFontSharp.Tables.CFF
                 if (b0 >= 0 && b0 <= 21)
                 {
                     //operators
-                    dicEntry._operator = ReadOperator(b0);
-                    break; //**break after found operator
+                    CFFOperator? op = ReadOperator(b0);
+                    dicEntry.operands = operands.ToArray();
+                    if (op == null)
+                        return null;
+                    dicEntry._operator = op;
+                    return dicEntry;
                 }
                 else if (b0 == 28 || b0 == 29)
                 {
@@ -1843,9 +1858,6 @@ namespace OpenFontSharp.Tables.CFF
                     throw new OpenFontNotSupportedException("invalid DICT data b0 byte: " + b0);
                 }
             }
-
-            dicEntry.operands = operands.ToArray();
-            return dicEntry;
         }
 
         CFFOperator? ReadOperator(byte b0)
@@ -2030,15 +2042,32 @@ namespace OpenFontSharp.Tables.CFF
             }
 
             int offSize = _reader.ReadByte(); //
+            if (offSize is < 1 or > 4)
+                throw new InvalidDataException("A CFF INDEX offset size must be 1, 2, 3 or 4.");
+
             int[] offsets = new int[count + 1];
             CffIndexOffset[] indexElems = new CffIndexOffset[count];
             for (int i = 0; i <= count; ++i)
             {
                 offsets[i] = _reader.ReadOffset(offSize);
             }
+            long position = _reader.BaseStream.Position;
+            long tableRemaining = _cffEndAt - position;
+            long streamRemaining = _reader.BaseStream.Length - position;
+            long total = 0;
             for (int i = 0; i < count; ++i)
             {
-                indexElems[i] = new CffIndexOffset(offsets[i], offsets[i + 1] - offsets[i]);
+                long len = (long)offsets[i + 1] - offsets[i];
+                if (len < 0)
+                    throw new InvalidDataException("A CFF INDEX object length is negative.");
+                if (len > int.MaxValue)
+                    throw new InvalidDataException("A CFF INDEX object length is too large.");
+                total += len;
+                if (total > tableRemaining)
+                    throw new InvalidDataException("A CFF INDEX extends beyond the CFF table.");
+                if (total > streamRemaining)
+                    throw new InvalidDataException("A CFF INDEX extends beyond the font data.");
+                indexElems[i] = new CffIndexOffset(offsets[i], (int)len);
             }
             return indexElems;
         }
@@ -2095,6 +2124,14 @@ namespace OpenFontSharp.Tables.CFF
         {
             get => _parsedOperands ?? throw new NullReferenceException("The CFF dictionary operands have not been parsed.");
             set => _parsedOperands = value;
+        }
+
+        public double OperandAt(int index)
+        {
+            CffOperand[] values = operands;
+            if ((uint)index >= (uint)values.Length)
+                throw new InvalidDataException("A CFF dictionary operator does not have enough operands.");
+            return values[index]._realNumValue;
         }
         CFFOperator? _parsedOperator;
         [System.Diagnostics.CodeAnalysis.AllowNull]
@@ -2303,7 +2340,7 @@ namespace OpenFontSharp.Tables.CFF
             using var reader = new ByteOrderSwappingBinaryReader(stream);
             reader.ReadBytes(4);
             var parser = new Cff1Parser();
-            parser.ParseAfterHeader(0, reader);
+            parser.ParseAfterHeader(0, reader, staticCff.Length);
             return parser.ResultCff1FontSet;
         }
     }

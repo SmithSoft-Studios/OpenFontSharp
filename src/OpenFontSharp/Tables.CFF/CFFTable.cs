@@ -95,7 +95,7 @@ namespace OpenFontSharp.Tables.CFF
                 case 1:
                     {
                         Cff1Parser cff1 = new Cff1Parser();
-                        cff1.ParseAfterHeader(startAt, reader);
+                        cff1.ParseAfterHeader(startAt, reader, startAt + TableLength);
                         _cff1FontSet = cff1.ResultCff1FontSet;
                     }
                     break;

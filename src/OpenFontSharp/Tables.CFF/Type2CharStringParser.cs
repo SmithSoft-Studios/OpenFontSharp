@@ -361,6 +361,9 @@ namespace OpenFontSharp.Tables.CFF
 
         public Type2Instruction RemoveLast()
         {
+            if (_insts.Count == 0)
+                throw new InvalidDataException("A CFF Type 2 operator does not have enough operands.");
+
             int last = _insts.Count - 1;
             Type2Instruction _lastInst = _insts[last];
             _insts.RemoveAt(last);
@@ -525,7 +528,10 @@ namespace OpenFontSharp.Tables.CFF
             set => _parsedInstructions = value;
         }
         int _current_integer_count = 0;
+        int _subroutineDepth;
         bool _doStemCount = true;
+        // Adobe Technical Note #5177 limits Type 2 subroutine nesting to 10.
+        const int MaxType2SubroutineNesting = 10;
         Cff1Font? _currentCff1Font;
         int _globalSubrBias;
         int _localSubrBias;
@@ -591,6 +597,8 @@ namespace OpenFontSharp.Tables.CFF
             public bool IsEnd() => _pos >= _buffer.Length;
             public byte ReadByte()
             {
+                if ((uint)_pos >= (uint)_buffer.Length)
+                    throw new InvalidDataException("A CFF Type 2 charstring is truncated.");
                 //read current byte to stack and advance pos after read 
                 return _buffer[_pos++];
             }
@@ -599,6 +607,9 @@ namespace OpenFontSharp.Tables.CFF
 
             public int ReadFloatFixed1616()
             {
+                if (_pos > _buffer.Length - 4)
+                    throw new InvalidDataException("A CFF Type 2 charstring is truncated.");
+
                 byte b0 = _buffer[_pos];
                 byte b1 = _buffer[_pos + 1];
                 byte b2 = _buffer[_pos + 2];
@@ -606,6 +617,31 @@ namespace OpenFontSharp.Tables.CFF
 
                 _pos += 4;
                 return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+            }
+        }
+
+        void ParseSubroutine(IReadOnlyList<byte[]> subrs, int bias)
+        {
+            Type2Instruction inst = _insts.RemoveLast();
+            if (!inst.IsLoadInt)
+                throw new OpenFontNotSupportedException();
+            if (_doStemCount)
+                _current_integer_count--;
+
+            long index = (long)inst.Value + bias;
+            if (index < 0 || index >= subrs.Count)
+                throw new InvalidDataException("A CFF Type 2 subroutine number is outside the subroutine INDEX.");
+            if (_subroutineDepth >= MaxType2SubroutineNesting)
+                throw new InvalidDataException("CFF Type 2 subroutine nesting exceeds 10 levels.");
+
+            _subroutineDepth++;
+            try
+            {
+                ParseType2CharStringBuffer(subrs[(int)index]);
+            }
+            finally
+            {
+                _subroutineDepth--;
             }
         }
 
@@ -807,25 +843,15 @@ namespace OpenFontSharp.Tables.CFF
                             //get local subr proc
                             if (_currentCff1Font != null)
                             {
-                                Type2Instruction inst = _insts.RemoveLast();
-                                if (!inst.IsLoadInt)
-                                {
-                                    throw new OpenFontNotSupportedException();
-                                }
-                                if (_doStemCount)
-                                {
-                                    _current_integer_count--;
-                                }
-                                //subr_no must be adjusted with proper bias value 
                                 if (_currentCff1Font._localSubrRawBufferList != null)
                                 {
-                                    ParseType2CharStringBuffer(_currentCff1Font._localSubrRawBufferList[inst.Value + _localSubrBias]);
+                                    ParseSubroutine(_currentCff1Font._localSubrRawBufferList, _localSubrBias);
                                 }
                                 else if (_currentFontDict != null)
                                 {
                                     //use private dict
-                                    List<byte[]> localSubr = _currentFontDict.LocalSubr ?? throw new NullReferenceException("The CID private dictionary has no local subroutines.");
-                                    ParseType2CharStringBuffer(localSubr[inst.Value + _localSubrBias]);
+                                    List<byte[]> localSubr = _currentFontDict.LocalSubr ?? throw new InvalidDataException("The CID private dictionary has no local subroutines.");
+                                    ParseSubroutine(localSubr, _localSubrBias);
                                 }
                                 else
                                 {
@@ -838,19 +864,8 @@ namespace OpenFontSharp.Tables.CFF
                         {
                             if (_currentCff1Font != null)
                             {
-                                Type2Instruction inst = _insts.RemoveLast();
-                                if (!inst.IsLoadInt)
-                                {
-                                    throw new OpenFontNotSupportedException();
-                                }
-                                if (_doStemCount)
-                                {
-                                    _current_integer_count--;
-                                }
-                                //subr_no must be adjusted with proper bias value 
-                                //load global subr
-                                List<byte[]> globalSubr = _currentCff1Font._globalSubrRawBufferList ?? throw new NullReferenceException("The CFF font has no global subroutines.");
-                                ParseType2CharStringBuffer(globalSubr[inst.Value + _globalSubrBias]);
+                                List<byte[]> globalSubr = _currentCff1Font._globalSubrRawBufferList ?? throw new InvalidDataException("The CFF font has no global subroutines.");
+                                ParseSubroutine(globalSubr, _globalSubrBias);
                             }
                         }
                         break;
@@ -886,6 +901,7 @@ namespace OpenFontSharp.Tables.CFF
             //reset
             _hintStemCount = 0;
             _current_integer_count = 0;
+            _subroutineDepth = 0;
             _foundSomeStem = false;
             _enterPathConstructionSeq = false;
             _doStemCount = true;
