@@ -21,7 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
-- Make SharpFuzz campaign output readable by the workflow runner and fail the job when crash or hang results cannot be inspected.
+- Make SharpFuzz campaign output readable by the workflow runner, fail the job when crash or hang results cannot be inspected, and sanitize artifact names that GitHub upload rejects.
 - Reject TrueType simple glyphs whose endpoints, instructions, flags or coordinates exceed their `loca` record, and reject invalid contour endpoint ordering and flag repeat counts.
 - CFF outline translation now emits contour-close callbacks before horizontal, vertical and relative moves as needed, without a spurious close before the first move.
 - Reject malformed CFF `rmoveto` operand counts when evaluated in both Debug and Release instead of accepting them in Release.
