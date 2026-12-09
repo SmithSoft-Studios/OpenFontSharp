@@ -21,6 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Subsetting rejects a short `hhea` table and table directory entries whose offset plus length overflows 32 bits with `InvalidDataException` instead of `ArgumentException` (related to #58). Valid subset output is unchanged.
 - Reject malformed `GSUB`/`GPOS` script lists, script offsets, and language-system records with `InvalidDataException`, including font previews.
 - Reject duplicate table tags, invalid `head` magic, missing `hmtx`, and invalid or truncated horizontal metrics with `InvalidDataException` in default and composite-alignment reads.
 - Reject malformed CFF INDEX lengths, charset ranges, dictionary operands, and Type 2 charstrings with `InvalidDataException`. Type 2 subroutine nesting is limited to 10. Unrecognized dictionary operators are ignored.

@@ -26,6 +26,58 @@ public class RealCidCffSubsetTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GreatVibesCff_UnmodifiedHheaIsPreservedExceptMetricCount(bool includeUnicodeCmap)
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.GreatVibes);
+        var source = FontFiles.Load(bytes);
+        ushort id = source.GetGlyphIndex('A');
+        var result = FontSubsetter.Subset(bytes, new HashSet<ushort> { id }, includeUnicodeCmap);
+        SubsetVerifier.VerifyFaithful(source, result);
+
+        byte[] expected = SfntInspector.Parse(bytes).Bytes("hhea");
+        byte[] actual = SfntInspector.Parse(result.FontData).Bytes("hhea");
+        actual.Length.Should().Be(expected.Length);
+        actual[..34].Should().Equal(expected[..34]);
+        actual[36..].Should().Equal(expected[36..]);
+        ((actual[34] << 8) | actual[35]).Should().Be(result.GlyphIdMap.Count);
+    }
+
+    [Fact]
+    public void GreatVibesCff_ShortHheaThrowsInvalidData()
+    {
+        var source = SfntInspector.Parse(FontFiles.Bytes(FontFiles.GreatVibes));
+        var writer = new TtfWriter(source.SfntVersion);
+        foreach (var table in source.Directory)
+        {
+            byte[] data = source.Bytes(table.Tag);
+            writer.AddTable(table.Tag, table.Tag == "hhea" ? data[..20] : data);
+        }
+
+        var act = () => FontSubsetter.Subset(writer.Build(), new HashSet<ushort> { 1 });
+        act.Should().Throw<InvalidDataException>().WithMessage("*hhea*");
+    }
+
+    [Fact]
+    public void GreatVibesCff_HheaRecordWithWrappedOffsetPlusLengthThrowsInvalidData()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.GreatVibes);
+        int numTables = (bytes[4] << 8) | bytes[5];
+        int record = -1;
+        for (int i = 0; i < numTables; i++)
+            if (Encoding.ASCII.GetString(bytes, 12 + (i * 16), 4) == "hhea") record = 12 + (i * 16);
+        record.Should().BeGreaterThan(0);
+
+        // offset + length exceeds int.MaxValue, so a 32-bit sum wraps negative.
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(record + 8), 0x100);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(record + 12), 0x7FFFFF00);
+
+        var act = () => FontSubsetter.Subset(bytes, new HashSet<ushort> { 1 });
+        act.Should().Throw<InvalidDataException>();
+    }
+
     [Fact]
     public void SourceHanCidFont_InvalidFormat0FontDictReferenceThrowsInvalidData()
     {

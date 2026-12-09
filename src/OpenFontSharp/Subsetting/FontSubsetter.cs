@@ -394,7 +394,7 @@ public static class FontSubsetter
     {
         var hhea = tables.TableBytes("hhea");
         if (hhea.Length < 36)
-            return hhea;
+            throw new InvalidDataException("The hhea table is shorter than the 36 bytes the specification requires.");
 
         hhea[34] = (byte)(retainedCount >> 8);
         hhea[35] = (byte)(retainedCount & 0xFF);
