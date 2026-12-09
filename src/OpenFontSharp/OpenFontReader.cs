@@ -698,8 +698,8 @@ namespace OpenFontSharp
             if (maxProfile.GlyphCount == 0)
                 throw new InvalidDataException("maxp.numGlyphs must be greater than zero.");
             HorizontalHeader horizontalHeader = rd.ReadRequired(new HorizontalHeader());
-            HorizontalMetrics? horizontalMetrics = rd.Read(new HorizontalMetrics(horizontalHeader.NumberOfHMetrics,
-                maxProfile.GlyphCount, readOptions.AlignCompositePoints));
+            HorizontalMetrics horizontalMetrics = rd.ReadRequired(new HorizontalMetrics(horizontalHeader.NumberOfHMetrics,
+                maxProfile.GlyphCount));
             VerticalHeader? vhea = null;
             VerticalMetrics? verticalMetrics = null;
             if ((readOptions.SkipTableGroups & FontTableGroups.VerticalMetrics) == 0)

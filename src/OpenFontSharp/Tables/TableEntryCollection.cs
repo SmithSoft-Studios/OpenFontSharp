@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 namespace OpenFontSharp.Tables
 {
     class TableEntryCollection
@@ -10,7 +11,11 @@ namespace OpenFontSharp.Tables
         readonly Dictionary<string, TableEntry> _tables = new Dictionary<string, TableEntry>();
         public TableEntryCollection() { }
 
-        public void AddEntry(TableEntry en) => _tables.Add(en.Name, en);
+        public void AddEntry(TableEntry en)
+        {
+            if (!_tables.TryAdd(en.Name, en))
+                throw new InvalidDataException($"Duplicate font table '{en.Name}'.");
+        }
 
         public bool TryGetTable(string tableName, [NotNullWhen(true)] out TableEntry? entry) =>
             _tables.TryGetValue(tableName, out entry);
