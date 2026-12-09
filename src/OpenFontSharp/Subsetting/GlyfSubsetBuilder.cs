@@ -145,16 +145,15 @@ public static class GlyfSubsetBuilder
     {
         var components = new List<ushort>();
 
-        if (record.Length < 10 || RawTtfTables.ReadI16(record.ToArray(), 0) >= 0)
+        if (record.Length < 10 || RawTtfTables.ReadI16(record, 0) >= 0)
             return components;
 
-        var bytes = record.ToArray();
         int offset = 10;
 
-        while (offset + 4 <= bytes.Length)
+        while (offset + 4 <= record.Length)
         {
-            ushort flags = RawTtfTables.ReadU16(bytes, offset);
-            components.Add(RawTtfTables.ReadU16(bytes, offset + 2));
+            ushort flags = RawTtfTables.ReadU16(record, offset);
+            components.Add(RawTtfTables.ReadU16(record, offset + 2));
 
             offset += 4;
             offset += (flags & ArgsAreWords) != 0 ? 4 : 2;
