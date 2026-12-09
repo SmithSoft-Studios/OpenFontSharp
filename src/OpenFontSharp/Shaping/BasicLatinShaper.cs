@@ -73,6 +73,7 @@ public static class BasicLatinShaper
                     ApplyLegacyKerning(typeface, glyphIds, advances);
 
                 ApplyGposFeature(typeface, positionedGlyphs, MarkFeatureTag, 4);
+                ApplyGposFeature(typeface, positionedGlyphs, MarkFeatureTag, 6);
             }
             else
             {

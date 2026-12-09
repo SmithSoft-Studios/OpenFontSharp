@@ -997,7 +997,12 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                         int prev_mark = FindGlyphBackwardByKind(inputGlyphs, GlyphClassKind.Mark, i, longLookBack ? startAt : i - 1);
                         if (prev_mark < 0)
                         {
-                            continue;
+                            int fallback = i - 1;
+                            if (fallback >= 0 &&
+                                MarkCoverage2.FindPosition(inputGlyphs.GetGlyph(fallback, out _)) >= 0)
+                                prev_mark = fallback;
+                            else
+                                continue;
                         }
 
                         int mark2Found = MarkCoverage2.FindPosition(inputGlyphs.GetGlyph(prev_mark, out short prev_pos_adv_w));

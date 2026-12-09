@@ -145,6 +145,24 @@ public class SyntheticGposShapingTests
     }
 
     [Fact]
+    public void MarkToMarkPositionsSecondMarkWhenEnabled()
+    {
+        byte[] source = LoadRobotoBytes();
+        Typeface baselineFont = ReadFont(source);
+        var baseline = BasicLatinShaper.Shape(baselineFont, "AV");
+        ushort baseMark = baseline.GlyphIds[0];
+        ushort combiningMark = baseline.GlyphIds[1];
+        byte[] gpos = BuildGpos("mark", 6, BuildMarkToMark(baseMark, combiningMark));
+        Typeface typeface = ReadFont(ReplaceTable(source, "GPOS", gpos));
+
+        var result = BasicLatinShaper.Shape(typeface, "AV",
+            new ShapingOptions { EnableGposPositioning = true });
+
+        result.GlyphIds.Should().Equal(baseMark, combiningMark);
+        result.YOffsets[1].Should().Be(50);
+    }
+
+    [Fact]
     public void FontWithoutGposAndMalformedLookupOffsetDoNotChangeLegacyShaping()
     {
         byte[] source = LoadRobotoBytes();
@@ -320,6 +338,48 @@ public class SyntheticGposShapingTests
         U16(bytes, glyph);
         U16(bytes, 1);
         U16(bytes, classValue);
+    }
+
+    private static byte[] BuildMarkToMark(ushort mark2Glyph, ushort mark1Glyph)
+    {
+        var bytes = new List<byte>();
+        U16(bytes, 1);
+        U16(bytes, 0);
+        U16(bytes, 0);
+        U16(bytes, 1);
+        U16(bytes, 0);
+        U16(bytes, 0);
+
+        ushort mark1ArrayOffset = (ushort)bytes.Count;
+        U16(bytes, 1);
+        U16(bytes, 0);
+        U16(bytes, 6);
+        U16(bytes, 1);
+        S16(bytes, 10);
+        S16(bytes, 20);
+
+        ushort mark2ArrayOffset = (ushort)bytes.Count;
+        U16(bytes, 1);
+        U16(bytes, 4);
+        U16(bytes, 1);
+        S16(bytes, 30);
+        S16(bytes, 70);
+
+        ushort mark1CoverageOffset = (ushort)bytes.Count;
+        U16(bytes, 1);
+        U16(bytes, 1);
+        U16(bytes, mark1Glyph);
+
+        ushort mark2CoverageOffset = (ushort)bytes.Count;
+        U16(bytes, 1);
+        U16(bytes, 1);
+        U16(bytes, mark2Glyph);
+
+        SetU16(bytes, 2, mark1CoverageOffset);
+        SetU16(bytes, 4, mark2CoverageOffset);
+        SetU16(bytes, 8, mark1ArrayOffset);
+        SetU16(bytes, 10, mark2ArrayOffset);
+        return bytes.ToArray();
     }
 
     private static byte[] BuildMarkToBase(ushort baseGlyph, ushort markGlyph)
