@@ -13,7 +13,7 @@ dotnet add package OpenFontSharp
 
 The NuGet package includes XML API documentation for IntelliSense. See [compatibility notes](docs/COMPATIBILITY.md) for nullable contracts and upgrading, and [release instructions](docs/RELEASING.md) for publishing.
 
-For the Docker-isolated deterministic font-input smoke campaign run in Linux CI and available locally, see [test coverage](docs/TEST-COVERAGE.md#isolated-font-input-smoke-campaign).
+For the Docker-isolated deterministic font-input smoke campaign and the separate manual coverage-guided fuzzing experiment, see [test coverage](docs/TEST-COVERAGE.md#manual-coverage-guided-fuzzing).
 
 ## Features and use cases
 

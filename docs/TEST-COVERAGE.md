@@ -21,6 +21,18 @@ The controls and campaign have been exercised with Docker Desktop Linux containe
 
 On Windows with Docker Desktop Linux containers and .NET 10.0.15, the 78-case campaign took approximately 48 seconds in Debug and 49 seconds in Release; all baselines and isolation controls completed, with no findings after the fixes. Debug eagerly evaluates CFF bounds during reading and rejected the mutated Great Vibes case that Release reading accepted; explicit CFF evaluation rejected it in both configurations. fontTools 4.60.2 drew all 447 glyphs of the unmodified Great Vibes font and the mutated font; the latter changed the Uacute outline. That independent reader did not reject the mutation, so its acceptance is not evidence that the malformed program is valid.
 
+## Manual coverage-guided fuzzing
+
+The manually triggered `.github/workflows/font-fuzz.yml` workflow runs a separate SharpFuzz 2.3.0 / AFL++ campaign. It supports `read`, byte `subset`, `typeface-subset`, WOFF2 conversion and variable-instance subsetting, with 1-, 5- or 10-minute durations. Seed selection is target-specific and uses bundled Apache-2.0 Roboto, SIL OFL 1.1 Great Vibes and the SIL OFL 1.1 Assistant variable font. Seeds are checked against an uninstrumented publish before AFL++ runs the instrumented copy.
+
+Start it from GitHub Actions with the `Bounded font fuzzing` workflow. To replay a downloaded finding locally from the repository root, run `dotnet run --project tools\OpenFontSharp.Fuzzing -c Release -- --replay <target> <path-to-input>` with the same target selected in the workflow.
+
+Each campaign runs offline in a read-only Linux container with one CPU, a 2 GiB cgroup memory cap, a 64-process cap, a 2-second per-input timeout and a 1 MiB input maximum. AFL++ 4.x defaults to a 1 MiB maximum imported seed; the harness and generated inputs use the same cap. AFL++ does not impose a separate address-space limit (`-m none`); the container limit is the memory boundary so .NET can reserve its runtime heap. Findings and campaign statistics are uploaded as an artifact. Crashes or hangs fail the workflow; review each finding and replay it with the uninstrumented harness (`--replay`) before deciding whether it is a library defect. Expected malformed/unsupported exceptions and variable-target inputs without a requested `wght` axis are treated as rejected or inapplicable inputs, not findings.
+
+The `subset`, `typeface-subset` and `variable` targets discard generated font bytes; they detect unexpected exceptions, not invalid output. They do not compare output outlines, metrics, glyph counts or checksums with an independent reader. Existing subsetting tests remain the evidence for output correctness.
+
+This campaign is experimental and manual-only; the deterministic smoke campaign above remains the PR gate. AFL++ 4.09c completed short local runs for all five targets; seed smoke checks passed and no final run saved a crash or hang. WOFF2 seeds showed minor calibration variability in the `read`, `subset` and `typeface-subset` runs (overall stability was at least 98.6%); AFL++ continued, and separate WOFF2-target calibration was stable. The variable-instance target uses the compact Assistant variable font from `google/fonts` revision `1179807583d55291a13604e30b6affd988d08bb4`; its source and license are recorded beside the fixture. The short runs verify startup and wiring only—not meaningful fuzz coverage or an exhaustive validation of the workflow on GitHub-hosted runners. AFL++/SharpFuzz findings need reproduction, triage and focused regression tests.
+
 ## Reading and conversion
 
 | Capability | Tests and evidence | Failure-path evidence |
