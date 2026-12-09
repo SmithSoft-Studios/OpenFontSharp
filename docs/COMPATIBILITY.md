@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Opt-in `includeColourTables: true` subsetting retains compatible COLR version 0 records and CPAL palettes, remapping base and layer glyph IDs. COLR version 1 and bitmap-table retention remain unsupported. Existing subsetting overloads omit color tables by default.
+
 TrueType variable-font instancing applies supported MVAR hhea and OS/2 metric value records using the item-variation store. Unsupported private tags are ignored; malformed MVAR headers or delta indices throw `InvalidDataException`. avar 2.0 and CFF2 chosen-axis instancing remain unsupported.
 
 Basic Latin shaping caches GSUB ligature and GPOS feature lookup indices on the parsed layout table. The cache is thread-safe and returns immutable lookup-index arrays; it does not change glyph output or advance/offset behavior.

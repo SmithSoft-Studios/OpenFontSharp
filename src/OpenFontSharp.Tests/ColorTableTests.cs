@@ -220,6 +220,29 @@ public class ColorTableTests
     }
 
     [Fact]
+    public void Subset_RealColrV0CanRetainRemappedColorRecords()
+    {
+        byte[] bytes = FontFiles.Bytes(ReemColrV0);
+        var source = FontFiles.Load(bytes);
+        var glyphs = new HashSet<ushort> { 1, 8, 9 };
+        var result = FontSubsetter.Subset(
+            bytes, glyphs,
+            includeUnicodeCmap: true,
+            includeLayoutTables: false,
+            includeColourTables: true);
+
+        var tables = SfntInspector.Parse(result.FontData);
+        Assert.True(tables.Has("COLR"));
+        Assert.True(tables.Has("CPAL"));
+        var subset = FontFiles.Load(result.FontData);
+        ushort baseGlyph = result.GlyphIdMap[1];
+        Assert.Equal(new[] { ((int)result.GlyphIdMap[8], 0), ((int)result.GlyphIdMap[9], 65535) },
+            subset.GetColorLayers(baseGlyph).Select(l => ((int)l.GlyphId, (int)l.PaletteIndex)));
+        Assert.Equal(1, subset.PaletteCount);
+        Assert.Equal((byte)200, subset.GetPalette(0)[0].Red);
+    }
+
+    [Fact]
     public void Subset_RealColrV0RetainingAllGlyphsKeepsColor()
     {
         byte[] source = FontFiles.Bytes(ReemColrV0);
