@@ -67,7 +67,10 @@ public sealed class RawTtfTables
                 int offset = (int)ReadU32(fontData, record + 8);
                 int length = (int)ReadU32(fontData, record + 12);
 
-                if (offset < 0 || length < 0 || offset + length > fontData.Length)
+                // Offsets and lengths are uint32; sum in 64 bits so a wrapped int cannot pass.
+                long recordOffset = ReadU32(fontData, record + 8);
+                long recordLength = ReadU32(fontData, record + 12);
+                if (recordOffset + recordLength > fontData.Length)
                     continue; // skip a table the directory describes incorrectly
 
                 tables._tables[tag] = (offset, length);
@@ -150,6 +153,9 @@ public sealed class RawTtfTables
     {
         if (!_tables.TryGetValue(tag, out var entry))
             return [];
+
+        if (entry.Offset < 0 || entry.Length < 0 || (long)entry.Offset + entry.Length > _data.Length)
+            throw new InvalidDataException($"Table '{tag}' extends past the end of the font data.");
 
         var copy = new byte[entry.Length];
         Array.Copy(_data, entry.Offset, copy, 0, entry.Length);

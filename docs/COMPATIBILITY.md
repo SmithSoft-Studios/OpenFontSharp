@@ -231,6 +231,7 @@ Synthetic tests verify known coordinates and advances, IUP, shared and intermedi
 - The `FontInfo` text measurement overload is a legacy character-indexed width helper; use the `Typeface` overload for cmap-based measurement.
 - Subset output has no normal Unicode cmap coverage unless explicitly enabled as above, and always drops layout tables.
 - CFF1 subsetting supports name-keyed and CID-keyed fonts (FDSelect formats 0 and 3) and glyphs using the deprecated `seac` operator (components are retained); CFF2 fonts are subset to their default instance and written as static CFF1; Type 1 charstrings are not subset.
+- Subsetting rejects a source `hhea` shorter than 36 bytes and table directory entries whose 32-bit offset plus length wraps or passes the end of the font with `InvalidDataException` (previously `ArgumentException` or a silently copied short `hhea`). Valid `hhea` bytes are copied unchanged except the metric count. Verified with Great Vibes only; no independent reader was used because only rejections and an unchanged copy are asserted.
 - CFF outline translation closes a nonempty contour before any subsequent moveto and at glyph end. Unlike earlier releases it no longer sends an initial spurious close or omits closes before horizontal or vertical moves.
 
 `ToUnicodeCMapBuilder` accepts a Unicode scalar or a non-empty scalar sequence per CID, including supplementary-plane characters. Destinations are written as UTF-16BE without a BOM, and valid consecutive mappings may be emitted as `bfrange`; CMap blocks are limited to 100 entries.
