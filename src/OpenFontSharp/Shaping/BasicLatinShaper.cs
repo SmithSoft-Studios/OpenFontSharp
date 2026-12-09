@@ -90,9 +90,6 @@ public static class BasicLatinShaper
         };
     }
 
-    private const uint LigaFeatureTag = 0x6C696761; // 'liga'
-    private const uint CligFeatureTag = 0x636C6967; // 'clig'
-
     /// <summary>
     /// Applies GSUB format 4 (ligature substitution) lookups for features
     /// like 'liga' and 'clig'. Modifies the glyph list in-place.
@@ -102,24 +99,12 @@ public static class BasicLatinShaper
         var gsub = typeface.GSUBTable;
         if (gsub?.LookupList == null) return;
 
-        // Only lookups that belong to the 'liga' or 'clig' features may run. Applying every lookup in the table
-        // would also run alternate, contextual and locale substitutions and replace ordinary letters.
-        var ligatureLookups = new HashSet<int>();
-        var featureTables = gsub.FeatureList?.featureTables;
-        if (featureTables == null) return;
-        foreach (var feature in featureTables)
-        {
-            if (feature.FeatureTag == LigaFeatureTag || feature.FeatureTag == CligFeatureTag)
-            {
-                foreach (ushort index in feature.LookupListIndices)
-                    ligatureLookups.Add(index);
-            }
-        }
-        if (ligatureLookups.Count == 0) return;
+        int[] ligatureLookups = gsub.GetLigatureLookupIndices();
+        if (ligatureLookups.Length == 0) return;
 
-        for (int lookupIndex = 0; lookupIndex < gsub.LookupList.Count; lookupIndex++)
+        foreach (int lookupIndex in ligatureLookups)
         {
-            if (!ligatureLookups.Contains(lookupIndex)) continue;
+            if (lookupIndex >= gsub.LookupList.Count) continue;
             var lookup = gsub.LookupList[lookupIndex];
             for (int pos = 0; pos < adapter.Count - 1; pos++)
             {
@@ -182,44 +167,15 @@ public static class BasicLatinShaper
         ushort lookupType)
     {
         var gpos = typeface.GPOSTable;
-        var featureTables = gpos?.FeatureList?.featureTables;
-        if (gpos == null || featureTables == null)
+        if (gpos == null)
             return false;
 
-        bool hasFeatureLookups = false;
-        foreach (var feature in featureTables)
-        {
-            if (feature.FeatureTag == featureTag && feature.LookupListIndices.Length != 0)
-            {
-                hasFeatureLookups = true;
-                break;
-            }
-        }
-        if (!hasFeatureLookups) return false;
-
-        var lookupIndices = new bool[gpos.LookupList.Count];
-        bool hasLookupIndices = false;
-        foreach (var feature in featureTables)
-        {
-            if (feature.FeatureTag == featureTag)
-            {
-                foreach (ushort index in feature.LookupListIndices)
-                {
-                    if (index < lookupIndices.Length)
-                    {
-                        lookupIndices[index] = true;
-                        hasLookupIndices = true;
-                    }
-                }
-            }
-        }
-        if (!hasLookupIndices) return false;
+        int[] lookupIndices = gpos.GetFeatureLookupIndices(featureTag);
+        if (lookupIndices.Length == 0) return false;
 
         bool appliedFeature = false;
-        for (int i = 0; i < gpos.LookupList.Count; i++)
+        foreach (int i in lookupIndices)
         {
-            if (!lookupIndices[i]) continue;
-
             var lookup = gpos.LookupList[i];
             // Type 9 is an extension lookup: the reader already resolved it to the wrapped subtables, so large
             // fonts that wrap their kerning and mark lookups in extensions are handled too.

@@ -137,7 +137,7 @@ By default, the basic shaper applies available GSUB lookups through its glyph-li
 
 The basic shaper works on UTF-16 characters rather than Unicode runes and is not suitable for supplementary-plane text, bidirectional layout, complex scripts, or Indic reordering. The complex-shaping flag is a warning, not a guarantee that every unflagged string is fully shaped. Shaping does not return source clusters, so ligatures need an application-provided Unicode mapping when embedding them.
 
-Long ligature-heavy runs avoid repeatedly shifting the remaining glyphs after each substitution; benefit varies by font and text. See the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
+Long ligature-heavy runs avoid repeatedly shifting the remaining glyphs after each substitution; benefit varies by font and text. GSUB ligature and GPOS feature lookup indices are cached by the parsed layout table and shared safely across concurrent shaping calls. See the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
 
 ### Optional outlines and trimming
 

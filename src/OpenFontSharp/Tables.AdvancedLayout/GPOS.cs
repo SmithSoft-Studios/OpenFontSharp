@@ -2,6 +2,8 @@
 
 namespace OpenFontSharp.Tables.AdvancedLayout
 {
+    using System.Collections.Concurrent;
+
     //https://docs.microsoft.com/en-us/typography/opentype/spec/gpos
 
     /// <summary>
@@ -9,6 +11,30 @@ namespace OpenFontSharp.Tables.AdvancedLayout
     /// </summary>
     public partial class GPOS : GlyphShapingTableEntry
     {
+        readonly ConcurrentDictionary<uint, int[]> _featureLookupCache = new();
+
+        internal int[] GetFeatureLookupIndices(uint featureTag)
+        {
+            return _featureLookupCache.GetOrAdd(featureTag, tag =>
+            {
+                if (FeatureList?.featureTables is not { } features || LookupList.Count == 0)
+                    return [];
+
+                var indices = new SortedSet<int>();
+                foreach (var feature in features)
+                {
+                    if (feature.FeatureTag == tag)
+                    {
+                        foreach (ushort index in feature.LookupListIndices)
+                        {
+                            if (index < LookupList.Count)
+                                indices.Add(index);
+                        }
+                    }
+                }
+                return indices.ToArray();
+            });
+        }
         /// <summary>The OpenType tag identifying this table.</summary>
         public const string _N = "GPOS";
         /// <inheritdoc />
