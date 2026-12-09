@@ -133,10 +133,13 @@ public static class SfntContainers
 
         uint flavor = RawTtfTables.ReadU32(data, 4);
         int numTables = RawTtfTables.ReadU16(data, 12);
+        if (numTables == 0)
+            throw new InvalidDataException("The WOFF file has no tables.");
         if (44 + (numTables * 20) > data.Length)
             throw new InvalidDataException("The WOFF table directory is truncated.");
 
         var writer = new TtfWriter(flavor);
+        long totalLength = 0;
         for (int i = 0; i < numTables; i++)
         {
             int entry = 44 + (i * 20);
@@ -148,6 +151,13 @@ public static class SfntContainers
             if (offset + compLength > data.Length || compLength > origLength)
                 throw new InvalidDataException($"WOFF table '{tag}' is malformed.");
 
+            // zlib cannot expand data by much more than 1032:1, so a larger claim is hostile.
+            if (origLength > int.MaxValue || origLength > (compLength * 1032) + 1024)
+                throw new InvalidDataException($"WOFF table '{tag}' declares an implausible length.");
+            totalLength += origLength;
+            if (totalLength > int.MaxValue / 2)
+                throw new InvalidDataException("The WOFF tables are too large.");
+
             var table = new byte[origLength];
             if (compLength == origLength)
             {
@@ -158,7 +168,11 @@ public static class SfntContainers
             {
                 using var input = new MemoryStream(data, (int)offset, (int)compLength, writable: false);
                 using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-                zlib.ReadExactly(table);
+                try { zlib.ReadExactly(table); }
+                catch (EndOfStreamException)
+                {
+                    throw new InvalidDataException($"WOFF table '{tag}' is truncated.");
+                }
             }
 
             writer.AddTable(tag, table);

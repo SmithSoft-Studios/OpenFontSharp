@@ -19,6 +19,17 @@ public class FuzzSmokeTests
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, source);
     }
 
+    [Theory]
+    [InlineData(true, 137, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(false, 137, true)]
+    [InlineData(false, 139, false)]
+    [InlineData(false, 1, false)]
+    public void MemoryControlAcceptsDockerFlagOrSigKill(bool dockerOomKilled, int exitCode, bool expected)
+    {
+        Assert.Equal(expected, Supervisor.MemoryControlDetected(dockerOomKilled, exitCode));
+    }
+
     [Fact]
     public void UnknownMutationIsRejected()
     {

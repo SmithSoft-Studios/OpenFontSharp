@@ -202,6 +202,9 @@ internal static partial class NativeMemoryControl
 
 internal static class Supervisor
 {
+    internal static bool MemoryControlDetected(bool dockerOomKilled, int exitCode) =>
+        dockerOomKilled || exitCode == 137;
+
     private const string Image = "mcr.microsoft.com/dotnet/runtime:10.0";
     private const int TimeoutSeconds = 20;
     private static readonly string[] Mutations = ["original", "truncate-half", "truncate-tail", "flip-header", "flip-middle"];
@@ -349,11 +352,12 @@ internal static class Supervisor
             string[] state = inspect.Output.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             bool valid = inspect.ExitCode == 0 && state.Length == 2 &&
                          (state[0] == "true" || state[0] == "false") && int.TryParse(state[1], out _);
-            bool oom = valid && state[0] == "true";
+            bool dockerOom = valid && state[0] == "true";
             int exit = valid ? int.Parse(state[1]) : run.ExitCode;
+            bool oom = valid && MemoryControlDetected(dockerOom, exit);
             result = new(exit, run.TimedOut, oom, !valid || (!run.TimedOut && run.ExitCode != exit));
             if (oom)
-                Console.Error.WriteLine("CONTAINER OOM");
+                Console.Error.WriteLine(dockerOom ? "CONTAINER OOM" : "CONTAINER SIGKILL");
             if (result.TimedOut || result.Oom || result.InfrastructureFailure || result.ExitCode != 0)
                 Console.Error.WriteLine($"CASE FAILURE {result}");
         }
