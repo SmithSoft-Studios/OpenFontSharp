@@ -21,6 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Reject malformed CFF INDEX lengths, charset ranges, dictionary operands, and Type 2 charstrings with `InvalidDataException`. Type 2 subroutine nesting is limited to 10. Unrecognized dictionary operators are ignored.
 - Make SharpFuzz campaign output readable by the workflow runner, fail the job when crash or hang results cannot be inspected, sanitize artifact names that GitHub upload rejects, and skip the AFL++ CPU-governor check on hosted runners.
 - Reject TrueType simple glyphs whose endpoints, instructions, flags or coordinates exceed their `loca` record, and reject invalid contour endpoint ordering and flag repeat counts.
 - CFF outline translation now emits contour-close callbacks before horizontal, vertical and relative moves as needed, without a spurious close before the first move.

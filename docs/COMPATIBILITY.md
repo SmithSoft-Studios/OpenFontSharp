@@ -6,6 +6,8 @@ Loaded sfnt tables whose declared ranges exceed the source stream now throw `Inv
 
 CFF `rmoveto` now rejects an invalid operand count when evaluated in Release as well as Debug, using `InvalidDataException`. Debug reading evaluates CFF bounds eagerly; Release reading may not encounter malformed glyph programs until they are evaluated.
 
+Malformed CFF INDEX data, charset ranges, known dictionary operators with too few operands, and truncated or under-operand Type 2 charstrings now throw `InvalidDataException` instead of an index, argument, or null-reference exception. INDEX object data must fit in the CFF table. An empty CharStrings, Top DICT, or CID Font DICT INDEX is rejected the same way. Type 2 `callsubr` and `callgsubr` nesting is limited to 10 levels, including in otherwise valid fonts; a subroutine number outside its INDEX is rejected. Unrecognized dictionary operators are ignored, as Technical Note #5176 requires. These checks do not validate every Type 2 operator's operand count.
+
 ## Shared typefaces, corrected lookups, and performance
 
 After a typeface is fully loaded and safely published, glyph and glyph-name lookups, `ReadSvgContent`, and `BasicLatinShaper.Shape` can run concurrently on that typeface when no caller mutates it and each operation uses its own outputs. The cmap, CFF glyph-name, and SVG glyph-index caches are safe for concurrent first use. This is not a general immutability guarantee: synchronize `TrimDown`, `RestoreUp`, `UpdateAllCffGlyphBounds`, changes to public properties, and writes to exposed glyph or table arrays against all other access. Do not share mutable interpreters, streams, or caller-owned output collections without synchronization.
