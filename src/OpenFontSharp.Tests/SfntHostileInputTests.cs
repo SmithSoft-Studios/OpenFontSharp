@@ -38,6 +38,50 @@ public class SfntHostileInputTests
         Assert.Throws<InvalidDataException>(() => FontFiles.Load(font));
     }
 
+    [Fact]
+    public void WoffWithNoTablesIsRejectedBeforeBuild()
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoWoff);
+        BinaryPrimitives.WriteUInt16BigEndian(font.AsSpan(12), 0);
+
+        Assert.Throws<InvalidDataException>(() => SfntContainers.DecodeWoff(font));
+        Assert.IsType<InvalidDataException>(Assert.Throws<NotSupportedException>(() => FontSubsetter.Subset(font, new HashSet<ushort> { 1 })).InnerException);
+    }
+
+    [Theory]
+    [InlineData(0xFFFFFFFFu)]
+    [InlineData(0x80000000u)]
+    [InlineData(0x7FFFFFFFu)]
+    public void WoffTableLengthOverflowIsRejected(uint originalLength)
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoWoff);
+        BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(44 + 12), originalLength);
+
+        Assert.Throws<InvalidDataException>(() => SfntContainers.DecodeWoff(font));
+    }
+
+    [Fact]
+    public void WoffTableOffsetAndCompressedLengthOverflowIsRejected()
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoWoff);
+        BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(44 + 4), 0xFFFFFFFFu);
+        BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(44 + 8), 0xFFFFFFFFu);
+        BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(44 + 12), 0xFFFFFFFFu);
+
+        Assert.Throws<InvalidDataException>(() => SfntContainers.DecodeWoff(font));
+    }
+
+    [Fact]
+    public void UnmodifiedWoffStillDecodesAndSubsets()
+    {
+        byte[] font = FontFiles.Bytes(FontFiles.RobotoWoff);
+
+        Assert.NotEmpty(SfntContainers.DecodeWoff(font));
+        Typeface face = FontFiles.Load(font);
+        Assert.True(face.GlyphCount > 0);
+        Assert.NotEmpty(FontSubsetter.Subset(font, new HashSet<ushort> { 1, 2 }).FontData);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
