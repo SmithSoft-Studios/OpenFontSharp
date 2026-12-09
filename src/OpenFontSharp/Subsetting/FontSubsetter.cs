@@ -93,7 +93,8 @@ public static class FontSubsetter
     /// <exception cref="InvalidDataException">The selected source Unicode cmap or WOFF2 input is malformed.</exception>
     /// <exception cref="NotSupportedException">The input cannot be subset, the selected Unicode cmap format is unsupported, or its BMP mappings exceed the format 4 length limit.</exception>
     public static SubsetResult Subset(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
-        => Subset(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics: false, includeLayoutTables: false);
+        => Subset(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics: false,
+            includeLayoutTables: false, includeColourTables: false);
 
     /// <summary>Subsets a font with optional Unicode cmap and supported layout-table retention.</summary>
     /// <param name="fontData">The original standalone font or WOFF1/WOFF2 bytes.</param>
@@ -107,14 +108,31 @@ public static class FontSubsetter
         bool includeUnicodeCmap,
         bool includeLayoutTables)
         => Subset(fontData, usedGlyphIds, includeUnicodeCmap,
-            preserveVerticalMetrics: false, includeLayoutTables);
+            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables: false);
+
+    /// <summary>Subsets a font with optional Unicode cmap, layout and compatible COLR/CPAL retention.</summary>
+    /// <param name="fontData">The original standalone font or WOFF1/WOFF2 bytes.</param>
+    /// <param name="usedGlyphIds">Glyph IDs from the original font.</param>
+    /// <param name="includeUnicodeCmap">Whether to retain Unicode cmap mappings.</param>
+    /// <param name="includeLayoutTables">Whether to retain supported GSUB ligature lookups.</param>
+    /// <param name="includeColourTables">Whether to retain compatible COLR v0 records and CPAL palettes.</param>
+    /// <returns>The subset font and glyph-ID remapping.</returns>
+    public static SubsetResult Subset(
+        byte[] fontData,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables,
+        bool includeColourTables)
+        => Subset(fontData, usedGlyphIds, includeUnicodeCmap,
+            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables);
 
     private static SubsetResult Subset(
         byte[] fontData,
         ISet<ushort> usedGlyphIds,
         bool includeUnicodeCmap,
         bool preserveVerticalMetrics,
-        bool includeLayoutTables)
+        bool includeLayoutTables,
+        bool includeColourTables)
     {
         ArgumentNullException.ThrowIfNull(fontData);
         ArgumentNullException.ThrowIfNull(usedGlyphIds);
@@ -123,7 +141,7 @@ public static class FontSubsetter
         {
             case FontContainerFormat.TrueType:
             case FontContainerFormat.OpenTypeCff:
-                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
+                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
 
             case FontContainerFormat.Woff:
                 byte[] sfnt;
@@ -135,7 +153,7 @@ public static class FontSubsetter
                 {
                     throw new NotSupportedException("The WOFF font could not be decoded, so it cannot be subset.", ex);
                 }
-                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
+                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
 
             case FontContainerFormat.Collection:
                 throw new NotSupportedException(
@@ -143,7 +161,7 @@ public static class FontSubsetter
                     "FontSubsetter.Subset(fontData, fontIndex, usedGlyphIds).");
 
             case FontContainerFormat.Woff2:
-                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
+                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
 
             default:
                 throw new NotSupportedException(
@@ -228,6 +246,21 @@ public static class FontSubsetter
         ISet<ushort> usedGlyphIds,
         bool includeUnicodeCmap,
         bool includeLayoutTables)
+        => Subset(typeface, usedGlyphIds, includeUnicodeCmap, includeLayoutTables, includeColourTables: false);
+
+    /// <summary>Subsets a parsed font with optional Unicode cmap, layout, and compatible color-table retention.</summary>
+    /// <param name="typeface">The parsed font with retained source bytes.</param>
+    /// <param name="usedGlyphIds">Glyph IDs mapped or shaped against the original font.</param>
+    /// <param name="includeUnicodeCmap">Whether to write Unicode cmap formats 4 and 12 for retained glyphs.</param>
+    /// <param name="includeLayoutTables">Whether to retain supported GSUB ligature lookups.</param>
+    /// <param name="includeColourTables">Whether to retain compatible COLR v0 records and CPAL palettes.</param>
+    /// <returns>The subset font and old-to-new glyph-ID map.</returns>
+    public static SubsetResult Subset(
+        Typeface typeface,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables,
+        bool includeColourTables)
     {
         ArgumentNullException.ThrowIfNull(typeface);
 
@@ -241,7 +274,8 @@ public static class FontSubsetter
 
         var result = Subset(original, usedGlyphIds, includeUnicodeCmap,
             typeface._alignCompositePoints && !typeface.WasTableSkipped("vmtx"),
-            includeLayoutTables);
+            includeLayoutTables,
+            includeColourTables);
         return ReferenceEquals(result.FontData, original)
             ? result with { FontData = (byte[])original.Clone() }
             : result;
@@ -252,7 +286,8 @@ public static class FontSubsetter
         ISet<ushort> usedGlyphIds,
         bool includeUnicodeCmap,
         bool preserveVerticalMetrics,
-        bool includeLayoutTables)
+        bool includeLayoutTables,
+        bool includeColourTables)
     {
         var tables = RawTtfTables.TryRead(fontData);
         if (tables is null)
@@ -264,15 +299,16 @@ public static class FontSubsetter
         }
 
         return tables.IsCff
-            ? SubsetCff(tables, usedGlyphIds, includeUnicodeCmap, includeLayoutTables)
-            : SubsetTrueType(tables, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
+            ? SubsetCff(tables, usedGlyphIds, includeUnicodeCmap, includeLayoutTables, includeColourTables)
+            : SubsetTrueType(tables, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
     }
 
     private static SubsetResult SubsetCff(
         RawTtfTables tables,
         ISet<ushort> usedGlyphIds,
         bool includeUnicodeCmap,
-        bool includeLayoutTables)
+        bool includeLayoutTables,
+        bool includeColourTables)
     {
         bool cff2 = tables.Has("CFF2");
         if (!cff2 && !tables.Has("CFF "))
@@ -305,7 +341,7 @@ public static class FontSubsetter
         writer.AddTable("head", BuildHead(tables, longLoca: false));
         writer.AddTable("CFF ", cffSubset);
 
-        return Finish(writer, tables, expanded, glyphIdMap, includeUnicodeCmap, includeLayoutTables);
+        return Finish(writer, tables, expanded, glyphIdMap, includeUnicodeCmap, includeLayoutTables, includeColourTables);
     }
 
     private static SubsetResult SubsetTrueType(
@@ -313,7 +349,8 @@ public static class FontSubsetter
         ISet<ushort> usedGlyphIds,
         bool includeUnicodeCmap,
         bool preserveVerticalMetrics,
-        bool includeLayoutTables)
+        bool includeLayoutTables,
+        bool includeColourTables)
     {
         var retained = GlyfSubsetBuilder.CollectGlyphs(tables, usedGlyphIds);
         if (retained.Count >= tables.NumGlyphs)
@@ -341,14 +378,15 @@ public static class FontSubsetter
 
         // Variation tables (fvar, gvar, HVAR, ...) are deliberately not copied: the
         // glyf outlines are the default instance, and that is what the subset holds.
-        return Finish(writer, tables, retained, glyphIdMap, includeUnicodeCmap, includeLayoutTables);
+        return Finish(writer, tables, retained, glyphIdMap, includeUnicodeCmap, includeLayoutTables, includeColourTables);
     }
 
     /// <summary>Adds the tables shared by both outline formats and builds the result.</summary>
     private static SubsetResult Finish(
         TtfWriter writer, RawTtfTables tables, IReadOnlyList<ushort> retained, Dictionary<ushort, ushort> glyphIdMap,
         bool includeUnicodeCmap,
-        bool includeLayoutTables)
+        bool includeLayoutTables,
+        bool includeColourTables)
     {
         writer.AddTable("hhea", BuildHhea(tables, retained.Count));
         writer.AddTable("maxp", BuildMaxp(tables, retained.Count));
@@ -373,6 +411,20 @@ public static class FontSubsetter
             byte[] gsub = LayoutSubsetBuilder.BuildGsub(tables.TableBytes("GSUB"), glyphIdMap);
             if (gsub.Length != 0)
                 writer.AddTable("GSUB", gsub);
+        }
+        if (includeColourTables)
+        {
+            if (tables.Has("COLR") || tables.Has("CPAL"))
+            {
+                var (colr, cpal) = ColourSubsetBuilder.Build(
+                    tables.Has("COLR") ? tables.TableBytes("COLR") : null,
+                    tables.Has("CPAL") ? tables.TableBytes("CPAL") : null,
+                    glyphIdMap);
+                if (colr is not null)
+                    writer.AddTable("COLR", colr);
+                if (cpal is not null)
+                    writer.AddTable("CPAL", cpal);
+            }
         }
 
         return new SubsetResult(
