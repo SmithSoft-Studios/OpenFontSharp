@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Basic Latin shaping applies GPOS MarkToMark lookup type 6 in opt-in mode after mark-to-base positioning. If GDEF glyph-class Mark is unavailable, the immediately previous Mark2 coverage glyph is used as the attachment base. Mark-to-ligature and complex-script shaping remain unsupported.
+
 Opt-in `includeColourTables: true` subsetting retains compatible COLR version 0 records and CPAL palettes, remapping base and layer glyph IDs. COLR version 1 and bitmap-table retention remain unsupported. Existing subsetting overloads omit color tables by default.
 
 TrueType variable-font instancing applies supported MVAR hhea and OS/2 metric value records using the item-variation store. Unsupported private tags are ignored; malformed MVAR headers or delta indices throw `InvalidDataException`. avar 2.0 and CFF2 chosen-axis instancing remain unsupported.
