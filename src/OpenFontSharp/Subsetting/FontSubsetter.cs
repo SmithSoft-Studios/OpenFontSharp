@@ -93,9 +93,28 @@ public static class FontSubsetter
     /// <exception cref="InvalidDataException">The selected source Unicode cmap or WOFF2 input is malformed.</exception>
     /// <exception cref="NotSupportedException">The input cannot be subset, the selected Unicode cmap format is unsupported, or its BMP mappings exceed the format 4 length limit.</exception>
     public static SubsetResult Subset(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
-        => Subset(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics: false);
+        => Subset(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics: false, includeLayoutTables: false);
 
-    private static SubsetResult Subset(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap, bool preserveVerticalMetrics)
+    /// <summary>Subsets a font with optional Unicode cmap and supported layout-table retention.</summary>
+    /// <param name="fontData">The original standalone font or WOFF1/WOFF2 bytes.</param>
+    /// <param name="usedGlyphIds">Glyph IDs from the original font.</param>
+    /// <param name="includeUnicodeCmap">Whether to retain Unicode cmap mappings.</param>
+    /// <param name="includeLayoutTables">Whether to retain supported GSUB ligature lookups.</param>
+    /// <returns>The subset font and glyph-ID remapping.</returns>
+    public static SubsetResult Subset(
+        byte[] fontData,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables)
+        => Subset(fontData, usedGlyphIds, includeUnicodeCmap,
+            preserveVerticalMetrics: false, includeLayoutTables);
+
+    private static SubsetResult Subset(
+        byte[] fontData,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool preserveVerticalMetrics,
+        bool includeLayoutTables)
     {
         ArgumentNullException.ThrowIfNull(fontData);
         ArgumentNullException.ThrowIfNull(usedGlyphIds);
@@ -104,7 +123,7 @@ public static class FontSubsetter
         {
             case FontContainerFormat.TrueType:
             case FontContainerFormat.OpenTypeCff:
-                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
+                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
 
             case FontContainerFormat.Woff:
                 byte[] sfnt;
@@ -116,7 +135,7 @@ public static class FontSubsetter
                 {
                     throw new NotSupportedException("The WOFF font could not be decoded, so it cannot be subset.", ex);
                 }
-                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
+                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
 
             case FontContainerFormat.Collection:
                 throw new NotSupportedException(
@@ -124,7 +143,7 @@ public static class FontSubsetter
                     "FontSubsetter.Subset(fontData, fontIndex, usedGlyphIds).");
 
             case FontContainerFormat.Woff2:
-                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
+                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
 
             default:
                 throw new NotSupportedException(
@@ -196,6 +215,19 @@ public static class FontSubsetter
     /// <exception cref="InvalidDataException">The selected source Unicode cmap or WOFF2 input is malformed.</exception>
     /// <exception cref="NotSupportedException">The input cannot be subset, or its Unicode cmap cannot be retained.</exception>
     public static SubsetResult Subset(Typeface typeface, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
+        => Subset(typeface, usedGlyphIds, includeUnicodeCmap, includeLayoutTables: false);
+
+    /// <summary>Subsets a parsed font with optional Unicode cmap and supported layout-table retention.</summary>
+    /// <param name="typeface">The parsed font with retained source bytes.</param>
+    /// <param name="usedGlyphIds">Glyph IDs from the original font.</param>
+    /// <param name="includeUnicodeCmap">Whether to retain Unicode cmap mappings.</param>
+    /// <param name="includeLayoutTables">Whether to retain supported GSUB ligature lookups.</param>
+    /// <returns>The subset font and glyph-ID remapping.</returns>
+    public static SubsetResult Subset(
+        Typeface typeface,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables)
     {
         ArgumentNullException.ThrowIfNull(typeface);
 
@@ -208,13 +240,19 @@ public static class FontSubsetter
         }
 
         var result = Subset(original, usedGlyphIds, includeUnicodeCmap,
-            typeface._alignCompositePoints && !typeface.WasTableSkipped("vmtx"));
+            typeface._alignCompositePoints && !typeface.WasTableSkipped("vmtx"),
+            includeLayoutTables);
         return ReferenceEquals(result.FontData, original)
             ? result with { FontData = (byte[])original.Clone() }
             : result;
     }
 
-    private static SubsetResult SubsetSfnt(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap, bool preserveVerticalMetrics)
+    private static SubsetResult SubsetSfnt(
+        byte[] fontData,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool preserveVerticalMetrics,
+        bool includeLayoutTables)
     {
         var tables = RawTtfTables.TryRead(fontData);
         if (tables is null)
@@ -226,11 +264,15 @@ public static class FontSubsetter
         }
 
         return tables.IsCff
-            ? SubsetCff(tables, usedGlyphIds, includeUnicodeCmap)
-            : SubsetTrueType(tables, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics);
+            ? SubsetCff(tables, usedGlyphIds, includeUnicodeCmap, includeLayoutTables)
+            : SubsetTrueType(tables, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables);
     }
 
-    private static SubsetResult SubsetCff(RawTtfTables tables, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
+    private static SubsetResult SubsetCff(
+        RawTtfTables tables,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables)
     {
         bool cff2 = tables.Has("CFF2");
         if (!cff2 && !tables.Has("CFF "))
@@ -263,10 +305,15 @@ public static class FontSubsetter
         writer.AddTable("head", BuildHead(tables, longLoca: false));
         writer.AddTable("CFF ", cffSubset);
 
-        return Finish(writer, tables, expanded, glyphIdMap, includeUnicodeCmap);
+        return Finish(writer, tables, expanded, glyphIdMap, includeUnicodeCmap, includeLayoutTables);
     }
 
-    private static SubsetResult SubsetTrueType(RawTtfTables tables, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap, bool preserveVerticalMetrics)
+    private static SubsetResult SubsetTrueType(
+        RawTtfTables tables,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool preserveVerticalMetrics,
+        bool includeLayoutTables)
     {
         var retained = GlyfSubsetBuilder.CollectGlyphs(tables, usedGlyphIds);
         if (retained.Count >= tables.NumGlyphs)
@@ -294,13 +341,14 @@ public static class FontSubsetter
 
         // Variation tables (fvar, gvar, HVAR, ...) are deliberately not copied: the
         // glyf outlines are the default instance, and that is what the subset holds.
-        return Finish(writer, tables, retained, glyphIdMap, includeUnicodeCmap);
+        return Finish(writer, tables, retained, glyphIdMap, includeUnicodeCmap, includeLayoutTables);
     }
 
     /// <summary>Adds the tables shared by both outline formats and builds the result.</summary>
     private static SubsetResult Finish(
         TtfWriter writer, RawTtfTables tables, IReadOnlyList<ushort> retained, Dictionary<ushort, ushort> glyphIdMap,
-        bool includeUnicodeCmap)
+        bool includeUnicodeCmap,
+        bool includeLayoutTables)
     {
         writer.AddTable("hhea", BuildHhea(tables, retained.Count));
         writer.AddTable("maxp", BuildMaxp(tables, retained.Count));
@@ -319,6 +367,13 @@ public static class FontSubsetter
         writer.AddTable("cmap", includeUnicodeCmap
             ? UnicodeCmapBuilder.Build(tables.TableBytes("cmap"), glyphIdMap)
             : BuildIdentityCmap(retained, glyphIdMap));
+
+        if (includeLayoutTables && tables.Has("GSUB"))
+        {
+            byte[] gsub = LayoutSubsetBuilder.BuildGsub(tables.TableBytes("GSUB"), glyphIdMap);
+            if (gsub.Length != 0)
+                writer.AddTable("GSUB", gsub);
+        }
 
         return new SubsetResult(
             FontData: writer.Build(),

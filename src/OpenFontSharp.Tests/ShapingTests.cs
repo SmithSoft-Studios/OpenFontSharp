@@ -1,5 +1,7 @@
 using OpenFontSharp.Shaping;
 using OpenFontSharp.Tables.AdvancedLayout;
+using OpenFontSharp.Subsetting;
+using OpenFontSharp.Tests.Subsetting;
 using System.Reflection;
 
 namespace OpenFontSharp.Tests;
@@ -127,6 +129,46 @@ public class ShapingTests
         Assert.Throws<ArgumentOutOfRangeException>(() => actual[actual.Count]);
         Assert.Throws<ArgumentOutOfRangeException>(() => actual.Replace(0, -1, 0));
         Assert.Throws<ArgumentException>(() => actual.Replace(0, actual.Count + 1, 0));
+    }
+
+    [Fact]
+    public void LayoutRetentionIsOptIn()
+    {
+        byte[] source = FontFiles.Bytes(FontFiles.RobotoRegular);
+        Typeface face = FontFiles.Load(source);
+        var used = new HashSet<ushort> { 0, 446 };
+        foreach (char c in "office")
+            used.Add(face.GetGlyphIndex(c));
+
+        var retained = FontSubsetter.Subset(source, used,
+            includeUnicodeCmap: false, includeLayoutTables: true);
+        var omitted = FontSubsetter.Subset(source, used,
+            includeUnicodeCmap: false, includeLayoutTables: false);
+
+        SfntInspector.Parse(retained.FontData).Has("GSUB").Should().BeTrue();
+        SfntInspector.Parse(omitted.FontData).Has("GSUB").Should().BeFalse();
+    }
+
+    [Fact]
+    public void OptInLayoutRetention_PreservesRobotoLigatures()
+    {
+        byte[] sourceBytes = FontFiles.Bytes(FontFiles.RobotoRegular);
+        Typeface source = FontFiles.Load(sourceBytes);
+        var sourceShaped = BasicLatinShaper.Shape(source, "office");
+        var retainedGlyphIds = new HashSet<ushort>(sourceShaped.GlyphIds);
+        foreach (char c in "office")
+            retainedGlyphIds.Add(source.GetGlyphIndex(c));
+        var result = FontSubsetter.Subset(
+            sourceBytes,
+            retainedGlyphIds,
+            includeUnicodeCmap: true,
+            includeLayoutTables: true);
+
+        SfntInspector.Parse(result.FontData).Has("GSUB").Should().BeTrue();
+        Typeface subset = FontFiles.Load(result.FontData);
+        var subsetShaped = BasicLatinShaper.Shape(subset, "office");
+        subsetShaped.GlyphIds.Length.Should().Be(sourceShaped.GlyphIds.Length);
+        subsetShaped.Advances.Should().Equal(sourceShaped.Advances);
     }
 
     [Fact]
