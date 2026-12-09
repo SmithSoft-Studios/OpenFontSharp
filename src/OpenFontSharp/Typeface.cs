@@ -84,7 +84,7 @@ namespace OpenFontSharp
         internal void SetBasicTypefaceTables(OS2Table os2Table,
              NameEntry? nameEntry,
              Head head,
-             HorizontalMetrics? horizontalMetrics)
+             HorizontalMetrics horizontalMetrics)
         {
             OS2Table = os2Table;
             _loadedNameEntry = nameEntry;

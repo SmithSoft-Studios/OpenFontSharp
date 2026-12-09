@@ -769,7 +769,7 @@ public class PointAttachedCompositeTests
         foreach (var table in source.Directory)
             if (table.Tag != "hmtx")
                 writer.AddTable(table.Tag, source.Bytes(table.Tag));
-        Assert.Throws<OpenFontNotSupportedException>(() => Read(writer.Build()));
+        Assert.Throws<InvalidDataException>(() => Read(writer.Build()));
     }
 
     [Theory]

@@ -35,23 +35,15 @@ namespace OpenFontSharp.Tables
         readonly short[] _leftSideBearings;//lsb, in font design unit
         readonly int _numOfHMetrics;
         readonly int _numGlyphs;
-        readonly bool _validateForCompositeAlignment;
-        public HorizontalMetrics(ushort numOfHMetrics, ushort numGlyphs, bool validateForCompositeAlignment = false)
+        public HorizontalMetrics(ushort numOfHMetrics, ushort numGlyphs)
         {
-            if (validateForCompositeAlignment && (numOfHMetrics == 0 || numOfHMetrics > numGlyphs))
+            if (numOfHMetrics == 0 || numOfHMetrics > numGlyphs)
                 throw new InvalidDataException("The horizontal metric count is out of range.");
             //The value numOfHMetrics comes from the 'hhea' table**   
             _advanceWidths = new ushort[numGlyphs];
             _leftSideBearings = new short[numGlyphs];
             _numOfHMetrics = numOfHMetrics;
             _numGlyphs = numGlyphs;
-            _validateForCompositeAlignment = validateForCompositeAlignment;
-#if DEBUG
-            if (numGlyphs < numOfHMetrics)
-            {
-                throw new OpenFontNotSupportedException();
-            }
-#endif
         }
 
         public ushort GetAdvanceWidth(ushort glyphIndex) => _advanceWidths[glyphIndex];
@@ -66,12 +58,9 @@ namespace OpenFontSharp.Tables
         }
         protected override void ReadContentFrom(BinaryReader input)
         {
-            if (_validateForCompositeAlignment)
-            {
-                int length = _numOfHMetrics * 4 + (_numGlyphs - _numOfHMetrics) * 2;
-                if (TableLength < length || input.BaseStream.Length - input.BaseStream.Position < length)
-                    throw new InvalidDataException("The horizontal metrics table is truncated.");
-            }
+            int length = _numOfHMetrics * 4 + (_numGlyphs - _numOfHMetrics) * 2;
+            if (TableLength < length || input.BaseStream.Length - input.BaseStream.Position < length)
+                throw new InvalidDataException("The horizontal metrics table is truncated.");
             //===============================================================================
             //1. hMetrics : have both advance width and leftSideBearing(lsb)
             //Paired advance width and left side bearing values for each glyph. 

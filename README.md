@@ -73,6 +73,8 @@ After loading and publishing a typeface, concurrent glyph and glyph-name lookups
 
 Many truncated or malformed font inputs are reported as `InvalidDataException`, but validation is not exhaustive. TrueType simple-glyph reads are bounded by their `loca` records; the reader also bounds collection and cmap counts before allocation, and SVG documents are limited to 64 MiB. Unsupported GSUB operations report `OpenFontNotSupportedException`.
 
+The reader rejects duplicate table tags, an invalid `head` magic number, missing `hmtx`, and out-of-range or truncated horizontal metrics with `InvalidDataException`.
+
 Cyclic or out-of-range TrueType composite references and truncated component records are rejected. Composite nesting and expansion have resource limits; see [compatibility notes](docs/COMPATIBILITY.md#malformed-input-and-parser-limits).
 
 Cmap formats 0, 6, 12 and 14 are checked against their declared subtable and enclosing table lengths. Format 14 is limited to 4,096 selector records and 1,114,112 total default-range and non-default-mapping records per subtable. Malformed or excessive data is rejected with `InvalidDataException`.
