@@ -117,9 +117,33 @@ jobs:
             -i /seeds -o /out -V "$((DURATION_MINUTES * 60))" -t 2000 -m none \
             -G 1048576 \
             -- /usr/bin/dotnet /app/OpenFontSharp.Fuzzing.dll "$TARGET"
+          # AFL++ runs as a non-root user and creates private output. Make it
+          # readable before inspection; a permission error must not look clean.
+          docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add FOWNER \
+            --security-opt no-new-privileges \
+            --user 0:0 \
+            --entrypoint chmod \
+            --mount "type=bind,source=$RUNNER_TEMP/openfontsharp-fuzz-results,target=/out" \
+            openfontsharp-afl \
+            -R a+rX /out
           findings="$RUNNER_TEMP/openfontsharp-fuzz-results/default"
-          if find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print -quit 2>/dev/null | grep -q .; then
-            echo "::error::Fuzzing found a crash or hang; inspect the uploaded artifact."
+          if [[ ! -r "$findings/crashes" || ! -r "$findings/hangs" ]]; then
+            echo "::error::Fuzzing output is missing or unreadable: $findings"
+            exit 1
+          fi
+          if [[ -f "$findings/fuzzer_stats" ]]; then
+            echo "--- fuzzer_stats ---"
+            cat "$findings/fuzzer_stats"
+          fi
+          mapfile -d '' found < <(find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print0)
+          echo "Crash/hang files: ${#found[@]}"
+          if (( ${#found[@]} > 0 )); then
+            echo "::error::Fuzzing found ${#found[@]} crash or hang file(s); inspect the uploaded artifact."
+            find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print0 \
+              | xargs -0 sha256sum | head -20
             exit 1
           fi
       - name: Upload fuzzing results
