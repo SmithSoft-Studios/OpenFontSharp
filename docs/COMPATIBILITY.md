@@ -2,6 +2,8 @@
 
 Basic Latin shaping caches GSUB ligature and GPOS feature lookup indices on the parsed layout table. The cache is thread-safe and returns immutable lookup-index arrays; it does not change glyph output or advance/offset behavior.
 
+Opt-in `includeLayoutTables: true` subsetting retains supported GSUB ligature substitutions and remaps coverage, ligature and component glyph IDs. GPOS, GDEF and unsupported GSUB lookup types are not retained. Existing overloads default to layout omission, preserving previous subset output behavior.
+
 TrueType composite-glyph subsetting reads component flags and IDs directly from glyph spans. This reduces temporary copies and managed allocations without changing retained outlines or glyph remapping.
 
 Linux CI runs the deterministic Docker-isolated font-input smoke campaign in Debug and Release. Its memory-limit control treats Docker `OOMKilled` or container exit 137 as the expected signal, because hosted runners sometimes omit `OOMKilled`. A separate, manually triggered SharpFuzz/AFL++ workflow provides bounded coverage-guided exploration. Its campaign output is made host-readable before inspection and upload. It is experimental, does not gate pull requests, and is not a guarantee that untrusted fonts are safe. See the [test coverage guide](TEST-COVERAGE.md#manual-coverage-guided-fuzzing).

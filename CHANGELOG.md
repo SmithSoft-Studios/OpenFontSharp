@@ -21,6 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Add opt-in GSUB ligature lookup retention for reduced subfonts. `FontSubsetter.Subset` overloads with `includeLayoutTables: true` remap supported ligature coverage and component glyph IDs; GPOS, GDEF and unsupported GSUB lookup types remain omitted. Default subsetting behavior is unchanged.
 - Reduce TrueType composite-glyph subsetting allocations by reading component records directly from spans instead of copying glyph records while collecting composite dependencies.
 - Cache GSUB ligature and GPOS feature lookup resolution so repeated shaping threads reuse immutable lookup indices. Valid shaping output is unchanged.
 - Reject WOFF table ranges and original lengths outside representable bounds, CFF negative or out-of-range String IDs, and horizontal-metric glyph indices outside the glyph count with `InvalidDataException` (related to #58).

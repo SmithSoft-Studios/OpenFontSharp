@@ -139,6 +139,8 @@ The basic shaper works on UTF-16 characters rather than Unicode runes and is not
 
 Long ligature-heavy runs avoid repeatedly shifting the remaining glyphs after each substitution; benefit varies by font and text. GSUB ligature and GPOS feature lookup indices are cached by the parsed layout table and shared safely across concurrent shaping calls. See the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
 
+For reduced fonts that need supported ligature substitutions, pass `includeLayoutTables: true` to the matching `FontSubsetter.Subset` overload. It retains GSUB ligature lookups and remaps glyph IDs; GPOS, GDEF and unsupported GSUB lookup types are omitted. Existing calls remain layout-less by default.
+
 ### Optional outlines and trimming
 
 ```csharp
