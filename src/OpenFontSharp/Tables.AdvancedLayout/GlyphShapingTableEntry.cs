@@ -85,9 +85,13 @@ namespace OpenFontSharp.Tables.AdvancedLayout
             // Offset32  FeatureVariations  Offset to FeatureVariations table, from beginning of GPOS/GSUB table (may be NULL)
 
             long tableStartAt = reader.BaseStream.Position;
+            long tableEndAt = tableStartAt + TableLength;
+            ScriptList.CheckRange(reader, tableStartAt, 10, tableEndAt);
 
             MajorVersion = reader.ReadUInt16();
             MinorVersion = reader.ReadUInt16();
+            if (MinorVersion == 1)
+                ScriptList.CheckRange(reader, tableStartAt, 14, tableEndAt);
 
             ushort scriptListOffset = reader.ReadUInt16(); // from beginning of table
             ushort featureListOffset = reader.ReadUInt16(); // from beginning of table
@@ -96,7 +100,9 @@ namespace OpenFontSharp.Tables.AdvancedLayout
 
             //-----------------------
             //1. scriptlist
-            ScriptList = ScriptList.CreateFrom(reader, tableStartAt + scriptListOffset);
+            if (scriptListOffset < (MinorVersion == 1 ? 14 : 10))
+                throw new InvalidDataException("ScriptList offset overlaps the layout header.");
+            ScriptList = ScriptList.CreateFrom(reader, tableStartAt + scriptListOffset, tableEndAt);
 
             if (OnlyScriptList) return; //for preview script-list and feature list only
 

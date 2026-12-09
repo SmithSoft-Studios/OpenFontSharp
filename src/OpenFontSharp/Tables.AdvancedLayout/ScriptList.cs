@@ -27,7 +27,11 @@ namespace OpenFontSharp.Tables.AdvancedLayout
         /// <param name="reader">The reader for the OpenType data.</param>
         /// <param name="beginAt">The offset of the ScriptList table.</param>
         /// <returns>The parsed script list.</returns>
+        /// <exception cref="InvalidDataException">The script list is malformed or truncated.</exception>
         public static ScriptList CreateFrom(BinaryReader reader, long beginAt)
+            => CreateFrom(reader, beginAt, reader.BaseStream.Length);
+
+        internal static ScriptList CreateFrom(BinaryReader reader, long beginAt, long endAt)
         {
 
             // ScriptList table
@@ -40,10 +44,14 @@ namespace OpenFontSharp.Tables.AdvancedLayout
             // Tag       scriptTag        4-byte ScriptTag identifier
             // Offset16  scriptOffset     Offset to Script table-from beginning of ScriptList
 
+            CheckRange(reader, beginAt, 2, endAt);
             reader.BaseStream.Seek(beginAt, SeekOrigin.Begin);
             
             ushort scriptCount = reader.ReadUInt16();
+            int recordLength = 2 + scriptCount * 6;
+            CheckRange(reader, beginAt, recordLength, endAt);
             ScriptList scriptList = new ScriptList();
+            var seenTags = new HashSet<uint>();
 
             // Read records (tags and table offsets)
             uint[] scriptTags = new uint[scriptCount];
@@ -52,17 +60,29 @@ namespace OpenFontSharp.Tables.AdvancedLayout
             {
                 scriptTags[i] = reader.ReadUInt32();
                 scriptOffsets[i] = reader.ReadUInt16();
+                if (!seenTags.Add(scriptTags[i]))
+                    throw new InvalidDataException("Duplicate script tag in ScriptList.");
+                if (scriptOffsets[i] < recordLength)
+                    throw new InvalidDataException("Script offset overlaps the ScriptList records.");
+                CheckRange(reader, beginAt + scriptOffsets[i], 4, endAt);
             }
 
             // Read each table and add it to the dictionary
             for (int i = 0; i < scriptCount; ++i)
             {
-                ScriptTable scriptTable = ScriptTable.CreateFrom(reader, beginAt + scriptOffsets[i]);
+                ScriptTable scriptTable = ScriptTable.CreateFrom(reader, beginAt + scriptOffsets[i], endAt);
                 scriptTable.scriptTag = scriptTags[i];
                 scriptList.Add(scriptTags[i], scriptTable);
             }
 
             return scriptList;
+        }
+
+        internal static void CheckRange(BinaryReader reader, long beginAt, long length, long endAt)
+        {
+            if (beginAt < 0 || length < 0 || endAt > reader.BaseStream.Length ||
+                beginAt > endAt || length > endAt - beginAt)
+                throw new InvalidDataException("Script or language system data lies outside its enclosing table.");
         }
     }
 }
