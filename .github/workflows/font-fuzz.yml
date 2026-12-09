@@ -113,6 +113,7 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/openfontsharp-fuzz-results,target=/out" \
             --env AFL_SKIP_BIN_CHECK=1 \
             --env AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 \
+            --env AFL_SKIP_CPUFREQ=1 \
             openfontsharp-afl \
             -i /seeds -o /out -V "$((DURATION_MINUTES * 60))" -t 2000 -m none \
             -G 1048576 \
