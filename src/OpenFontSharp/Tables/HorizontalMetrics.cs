@@ -46,12 +46,24 @@ namespace OpenFontSharp.Tables
             _numGlyphs = numGlyphs;
         }
 
-        public ushort GetAdvanceWidth(ushort glyphIndex) => _advanceWidths[glyphIndex];
+        public ushort GetAdvanceWidth(ushort glyphIndex)
+        {
+            if (glyphIndex >= _numGlyphs)
+                throw new InvalidDataException("A horizontal metric glyph index is out of range.");
+            return _advanceWidths[glyphIndex];
+        }
 
-        public short GetLeftSideBearing(ushort glyphIndex) => _leftSideBearings[glyphIndex];
+        public short GetLeftSideBearing(ushort glyphIndex)
+        {
+            if (glyphIndex >= _numGlyphs)
+                throw new InvalidDataException("A horizontal metric glyph index is out of range.");
+            return _leftSideBearings[glyphIndex];
+        }
 
         public void GetHMetric(ushort glyphIndex, out ushort advWidth, out short lsb)
         {
+            if (glyphIndex >= _numGlyphs)
+                throw new InvalidDataException("A horizontal metric glyph index is out of range.");
             advWidth = _advanceWidths[glyphIndex];
             lsb = _leftSideBearings[glyphIndex];
             //TODO: calculate other value?

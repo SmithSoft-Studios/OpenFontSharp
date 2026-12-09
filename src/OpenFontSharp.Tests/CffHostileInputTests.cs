@@ -159,6 +159,16 @@ public class CffHostileInputTests
         Assert.Contains("CharStrings", error.Message);
     }
 
+    [Fact]
+    public void NegativeStringIdIsRejected()
+    {
+        byte[] cff = Cff([[EndChar]], topExtra: [28, 255, 255, 0]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => Load(cff));
+
+        Assert.Contains("String ID", error.Message);
+    }
+
     const byte EndChar = 14;
     const byte CallGSubr = 29;
     const byte Return = 11;

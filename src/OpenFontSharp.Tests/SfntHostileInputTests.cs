@@ -69,6 +69,7 @@ public class SfntHostileInputTests
         BinaryPrimitives.WriteUInt32BigEndian(font.AsSpan(44 + 12), 0xFFFFFFFFu);
 
         Assert.Throws<InvalidDataException>(() => SfntContainers.DecodeWoff(font));
+        Assert.Throws<InvalidDataException>(() => FontFiles.Load(font));
     }
 
     [Fact]
@@ -93,6 +94,17 @@ public class SfntHostileInputTests
 
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => Read(font, align));
         Assert.Contains("hmtx", error.Message);
+    }
+
+    [Fact]
+    public void HorizontalMetricGlyphIndexPastGlyphCountIsRejected()
+    {
+        Typeface face = FontFiles.Load(FontFiles.RobotoRegular);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(
+            () => face.GetAdvanceWidthFromGlyphIndex((ushort)face.GlyphCount));
+
+        Assert.Contains("glyph index", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
