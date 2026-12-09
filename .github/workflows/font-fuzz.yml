@@ -113,20 +113,82 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/openfontsharp-fuzz-results,target=/out" \
             --env AFL_SKIP_BIN_CHECK=1 \
             --env AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 \
+            --env AFL_SKIP_CPUFREQ=1 \
             openfontsharp-afl \
             -i /seeds -o /out -V "$((DURATION_MINUTES * 60))" -t 2000 -m none \
             -G 1048576 \
             -- /usr/bin/dotnet /app/OpenFontSharp.Fuzzing.dll "$TARGET"
+          # AFL++ runs as a non-root user and creates private output. Make it
+          # readable before inspection; a permission error must not look clean.
+          docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add FOWNER \
+            --security-opt no-new-privileges \
+            --user 0:0 \
+            --entrypoint chmod \
+            --mount "type=bind,source=$RUNNER_TEMP/openfontsharp-fuzz-results,target=/out" \
+            openfontsharp-afl \
+            -R a+rX /out
           findings="$RUNNER_TEMP/openfontsharp-fuzz-results/default"
-          if find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print -quit 2>/dev/null | grep -q .; then
-            echo "::error::Fuzzing found a crash or hang; inspect the uploaded artifact."
+          if [[ ! -r "$findings/crashes" || ! -r "$findings/hangs" ]]; then
+            echo "::error::Fuzzing output is missing or unreadable: $findings"
             exit 1
           fi
+          if [[ -f "$findings/fuzzer_stats" ]]; then
+            echo "--- fuzzer_stats ---"
+            cat "$findings/fuzzer_stats"
+          fi
+          mapfile -d '' found < <(find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print0)
+          echo "Crash/hang files: ${#found[@]}"
+          if (( ${#found[@]} > 0 )); then
+            echo "::error::Fuzzing found ${#found[@]} crash or hang file(s); inspect the uploaded artifact."
+            find "$findings/crashes" "$findings/hangs" -type f ! -name README.txt -print0 \
+              | xargs -0 sha256sum | head -20
+            exit 1
+          fi
+      - name: Prepare uploadable campaign output
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import shutil
+
+          invalid = set(':"<>|*?\r\n')
+          source = os.path.join(os.environ["RUNNER_TEMP"], "openfontsharp-fuzz-results")
+          destination = os.path.join(os.environ["RUNNER_TEMP"], "openfontsharp-fuzz-upload")
+          shutil.rmtree(destination, ignore_errors=True)
+          os.makedirs(destination, exist_ok=True)
+          if not os.path.isdir(source):
+              raise SystemExit(f"Fuzzing output is missing: {source}")
+
+          def safe_component(name):
+              sanitized = "".join("_" if char in invalid else char for char in name)
+              return sanitized or "_"
+
+          copied = 0
+          for root, dirs, files in os.walk(source):
+              relative = os.path.relpath(root, source)
+              parts = [] if relative == "." else [safe_component(part) for part in relative.split(os.sep)]
+              target_dir = os.path.join(destination, *parts)
+              os.makedirs(target_dir, exist_ok=True)
+              for name in files:
+                  safe = safe_component(name)
+                  target = os.path.join(target_dir, safe)
+                  suffix = 1
+                  while os.path.exists(target):
+                      target = os.path.join(target_dir, f"{safe}.{suffix}")
+                      suffix += 1
+                  shutil.copy2(os.path.join(root, name), target)
+                  copied += 1
+          print(f"Prepared {copied} uploadable campaign files")
+          PY
       - name: Upload fuzzing results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: openfontsharp-fuzz-${{ inputs.target }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/openfontsharp-fuzz-results
+          path: ${{ runner.temp }}/openfontsharp-fuzz-upload
           if-no-files-found: warn
           retention-days: 14
