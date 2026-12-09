@@ -2,6 +2,8 @@
 
 namespace OpenFontSharp.Tables.AdvancedLayout
 {
+    using System.Collections.Concurrent;
+
     //https://docs.microsoft.com/en-us/typography/opentype/spec/gsub
 
 
@@ -34,6 +36,26 @@ namespace OpenFontSharp.Tables.AdvancedLayout
     /// </summary>
     public partial class GSUB : GlyphShapingTableEntry
     {
+        readonly ConcurrentDictionary<uint, int[]> _ligatureLookupCache = new();
+
+        internal int[] GetLigatureLookupIndices()
+        {
+            const uint liga = 0x6C696761;
+            const uint clig = 0x636C6967;
+            return _ligatureLookupCache.GetOrAdd(liga, _ =>
+            {
+                var indices = new SortedSet<int>();
+                foreach (var feature in FeatureList?.featureTables ?? [])
+                {
+                    if (feature.FeatureTag == liga || feature.FeatureTag == clig)
+                    {
+                        foreach (ushort index in feature.LookupListIndices)
+                            indices.Add(index);
+                    }
+                }
+                return indices.ToArray();
+            });
+        }
         /// <summary>The OpenType tag identifying this table.</summary>
         public const string _N = "GSUB";
         /// <inheritdoc />

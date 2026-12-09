@@ -130,6 +130,27 @@ public class ShapingTests
     }
 
     [Fact]
+    public async Task ConcurrentGposShapingReusesFeatureResults()
+    {
+        Typeface face = LoadFont("TTF", "Shantell_Sans", "static", "ShantellSans-Regular.ttf");
+        var options = new ShapingOptions { EnableGposPositioning = true };
+        ShapingResult expected = BasicLatinShaper.Shape(face, "AV office", options);
+
+        Task<ShapingResult>[] tasks = Enumerable.Range(0, 32)
+            .Select(_ => Task.Run(() => BasicLatinShaper.Shape(face, "AV office", options)))
+            .ToArray();
+        ShapingResult[] results = await Task.WhenAll(tasks);
+
+        foreach (ShapingResult result in results)
+        {
+            result.GlyphIds.Should().Equal(expected.GlyphIds);
+            result.Advances.Should().Equal(expected.Advances);
+            result.XOffsets.Should().Equal(expected.XOffsets);
+            result.YOffsets.Should().Equal(expected.YOffsets);
+        }
+    }
+
+    [Fact]
     public void GlyphSubstitutionBufferReusesUnchangedGlyphArray()
     {
         var type = typeof(BasicLatinShaper).GetNestedType("GlyphListAdapter", BindingFlags.NonPublic)!;
