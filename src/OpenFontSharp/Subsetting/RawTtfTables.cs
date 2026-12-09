@@ -208,7 +208,13 @@ public sealed class RawTtfTables
     internal static ushort ReadU16(byte[] data, int offset)
         => (ushort)((data[offset] << 8) | data[offset + 1]);
 
+    internal static ushort ReadU16(ReadOnlySpan<byte> data, int offset)
+        => (ushort)((data[offset] << 8) | data[offset + 1]);
+
     internal static short ReadI16(byte[] data, int offset)
+        => (short)((data[offset] << 8) | data[offset + 1]);
+
+    internal static short ReadI16(ReadOnlySpan<byte> data, int offset)
         => (short)((data[offset] << 8) | data[offset + 1]);
 
     internal static uint ReadU32(byte[] data, int offset)
