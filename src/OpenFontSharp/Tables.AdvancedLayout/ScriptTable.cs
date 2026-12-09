@@ -82,8 +82,13 @@ namespace OpenFontSharp.Tables.AdvancedLayout
         /// <param name="reader">The reader for the OpenType data.</param>
         /// <param name="beginAt">The offset of the Script table.</param>
         /// <returns>The parsed script table.</returns>
+        /// <exception cref="InvalidDataException">The script table is malformed or truncated.</exception>
         public static ScriptTable CreateFrom(BinaryReader reader, long beginAt)
+            => CreateFrom(reader, beginAt, reader.BaseStream.Length);
+
+        internal static ScriptTable CreateFrom(BinaryReader reader, long beginAt, long endAt)
         {
+            ScriptList.CheckRange(reader, beginAt, 4, endAt);
             reader.BaseStream.Seek(beginAt, SeekOrigin.Begin);
             //---------------
             //Script table
@@ -96,6 +101,8 @@ namespace OpenFontSharp.Tables.AdvancedLayout
             ScriptTable scriptTable = new ScriptTable();
             ushort defaultLangSysOffset = reader.ReadUInt16();
             ushort langSysCount = reader.ReadUInt16();
+            int recordLength = 4 + langSysCount * 6;
+            ScriptList.CheckRange(reader, beginAt, recordLength, endAt);
             LangSysTable[] langSysTables = scriptTable.langSysTables = new LangSysTable[langSysCount];
             for (int i = 0; i < langSysCount; ++i)
             {
@@ -109,14 +116,19 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                 langSysTables[i] = new LangSysTable(
                     reader.ReadUInt32(),  //	4-byte LangSysTag identifier
                     reader.ReadUInt16()); //offset
+                if (langSysTables[i].offset < recordLength)
+                    throw new InvalidDataException("Language system offset overlaps the Script records.");
             }
 
             //-----------
             if (defaultLangSysOffset > 0)
             {
+                if (defaultLangSysOffset < recordLength)
+                    throw new InvalidDataException("Default language system offset overlaps the Script records.");
+                ScriptList.CheckRange(reader, beginAt + defaultLangSysOffset, 6, endAt);
                 scriptTable.defaultLang = new LangSysTable(0, defaultLangSysOffset);
                 reader.BaseStream.Seek(beginAt + defaultLangSysOffset, SeekOrigin.Begin);
-                scriptTable.defaultLang.ReadFrom(reader);
+                scriptTable.defaultLang.ReadFrom(reader, endAt);
             }
 
 
@@ -125,8 +137,9 @@ namespace OpenFontSharp.Tables.AdvancedLayout
             for (int i = 0; i < langSysCount; ++i)
             {
                 LangSysTable langSysTable = langSysTables[i];
+                ScriptList.CheckRange(reader, beginAt + langSysTable.offset, 6, endAt);
                 reader.BaseStream.Seek(beginAt + langSysTable.offset, SeekOrigin.Begin);
-                langSysTable.ReadFrom(reader);
+                langSysTable.ReadFrom(reader, endAt);
             }
 
             return scriptTable;
@@ -167,7 +180,11 @@ namespace OpenFontSharp.Tables.AdvancedLayout
             }
             /// <summary>Reads the language-system data at the reader's current position.</summary>
             /// <param name="reader">The reader for the OpenType data.</param>
+            /// <exception cref="InvalidDataException">The language-system data is truncated.</exception>
             public void ReadFrom(BinaryReader reader)
+                => ReadFrom(reader, reader.BaseStream.Length);
+
+            internal void ReadFrom(BinaryReader reader, long endAt)
             {
                 //---------------------
                 //LangSys table
@@ -178,9 +195,11 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                 //uint16 	featureIndices[featureIndexCount] 	Array of indices into the FeatureList-in arbitrary order
                 //---------------------
 
+                ScriptList.CheckRange(reader, reader.BaseStream.Position, 6, endAt);
                 ushort lookupOrder = reader.ReadUInt16();//reserve
                 RequiredFeatureIndex = reader.ReadUInt16();
                 ushort featureIndexCount = reader.ReadUInt16();
+                ScriptList.CheckRange(reader, reader.BaseStream.Position, featureIndexCount * 2, endAt);
                 featureIndexList = Utils.ReadUInt16Array(reader, featureIndexCount);
 
             }

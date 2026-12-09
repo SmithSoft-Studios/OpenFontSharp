@@ -4,6 +4,8 @@ Linux CI runs the deterministic Docker-isolated font-input smoke campaign in Deb
 
 Loaded sfnt tables whose declared ranges exceed the source stream now throw `InvalidDataException` before seeking. This rejects malformed tables that previously could produce unrelated stream exceptions or be partially read; skipped tables are not checked by this change. WOFF custom table readers follow their existing validation paths.
 
+Malformed `GSUB` and `GPOS` script lists now throw `InvalidDataException` instead of an argument or index exception. Duplicate script tags, offsets that overlap the layout header or script records, and script or language-system data outside the enclosing table are rejected during both full reads and previews. This does not validate every lookup, feature, or feature-variation record.
+
 Duplicate table tags, an invalid `head` magic number, a missing `hmtx`, or an out-of-range `hhea.numberOfHMetrics` or truncated `hmtx` now throw `InvalidDataException`. Horizontal metrics are required and validated even when composite alignment is disabled; malformed fonts previously could fail with other exceptions or be read using bytes outside the table. The exception for missing metrics during composite alignment also changes from `OpenFontNotSupportedException` to `InvalidDataException`. This is not exhaustive sfnt validation.
 
 CFF `rmoveto` now rejects an invalid operand count when evaluated in Release as well as Debug, using `InvalidDataException`. Debug reading evaluates CFF bounds eagerly; Release reading may not encounter malformed glyph programs until they are evaluated.
