@@ -42,6 +42,36 @@ public class VariableSubsetTests
     }
 
     [Fact]
+    public void MvarAppliesHheaCaretOffsetAtTheInstanceCoordinate()
+    {
+        var font = Font();
+        var hhea = SfntInspector.Parse(font).Bytes("hhea");
+        Put16(hhea, 20, 700);
+        font = Replace(font, "hhea", hhea);
+        byte[] mvar = Words(1, 0, 0, 8, 1, 20)
+            .Concat(Tag4("hcof")).Concat(Words(0, 0)).ToArray();
+        byte[] store = Words(1).Concat(Dwords(12)).Concat(Words(1))
+            .Concat(Dwords(22))
+            .Concat(Words(1, 1, -16384, 16384, 16384))
+            .Concat(Words(1, 1, 1, 0, 20)).ToArray();
+        mvar = mvar.Concat(store).ToArray();
+        font = Replace(font, "MVAR", mvar);
+        var output = Instance(font, 900);
+        SfntInspector.I16(output.Bytes("hhea"), 20).Should().Be(720);
+    }
+
+    [Fact]
+    public void MvarRejectsUnsupportedMajorVersion()
+    {
+        var font = Replace(Font(), "MVAR", Words(2, 0, 0, 8, 0, 0));
+
+        Action act = () => FontSubsetter.Subset(font, new HashSet<ushort> { 1 },
+            new Dictionary<string, float> { ["wght"] = 900 });
+
+        act.Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
     public void SharedPeakAndSharedPointNumbersWork()
     {
         var result = FontSubsetter.Subset(Font(shared: true), new HashSet<ushort> { 1 },
@@ -656,6 +686,7 @@ public class VariableSubsetTests
 
     private static byte[] Words(params int[] values) => values.SelectMany(v => new[] { (byte)(v >> 8), (byte)v }).ToArray();
     private static byte[] Dwords(params uint[] values) => values.SelectMany(v => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v }).ToArray();
+    private static byte[] Tag4(string tag) => System.Text.Encoding.ASCII.GetBytes(tag);
     private static void Put16(byte[] bytes, int offset, int value) => Words(value).CopyTo(bytes, offset);
     private static void Put32(byte[] bytes, int offset, uint value) => Dwords(value).CopyTo(bytes, offset);
 }

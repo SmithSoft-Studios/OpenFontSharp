@@ -167,6 +167,7 @@ internal static class VariableFontInstancer
         Put16(hhea, 12, Signed(bearings.Min()));
         Put16(hhea, 14, Signed(Enumerable.Range(0, glyphCount).Min(i => advances[i] - bearings[i] - (glyphs[i].XMax - glyphs[i].XMin))));
         Put16(hhea, 16, Signed(Enumerable.Range(0, glyphCount).Max(i => bearings[i] + glyphs[i].XMax - glyphs[i].XMin)));
+        ApplyMVar(tables, coordinates, budget);
         tables["glyf"] = outputGlyf.ToArray(); tables["loca"] = outputLoca; tables["hmtx"] = hmtx;
         if (tables.TryGetValue("cvar", out var cv))
         {
@@ -190,6 +191,72 @@ internal static class VariableFontInstancer
                 writer.AddTable(tag, bytes);
             }
         return writer.Build();
+    }
+
+    private static void ApplyMVar(Dictionary<string, byte[]> tables, double[] coordinates, Budget budget)
+    {
+        if (!tables.TryGetValue("MVAR", out var mvar))
+            return;
+        var r = new Reader(mvar);
+        if (r.U16() != 1 || r.U16() != 0 || r.U16() != 0) throw Bad();
+        int recordSize = r.U16();
+        int recordCount = r.U16();
+        int storeOffset = r.U16();
+        if (recordSize < 8 || recordCount > r.Remaining / recordSize) throw Bad();
+        if (recordCount > 0 && storeOffset < r.Position) throw Bad();
+        if (recordCount == 0) return;
+
+        var store = new ItemStore(mvar, storeOffset, coordinates, budget);
+        var records = new uint[recordCount];
+        for (int i = 0; i < recordCount; i++)
+        {
+            int recordStart = r.Position;
+            uint tag = r.U32();
+            int outer = r.U16();
+            int inner = r.U16();
+            if (i > 0 && tag <= records[i - 1]) throw Bad();
+            records[i] = tag;
+            r.Position = recordStart + recordSize;
+            string tagName = Tag(tag);
+            double delta = store.Delta((outer, inner));
+            ApplyMVarValue(tables, tagName, delta);
+        }
+    }
+
+    private static string Tag(uint tag) =>
+        System.Text.Encoding.ASCII.GetString(
+            [(byte)(tag >> 24), (byte)(tag >> 16), (byte)(tag >> 8), (byte)tag]);
+
+    private static void ApplyMVarValue(Dictionary<string, byte[]> tables, string tag, double delta)
+    {
+        int offset;
+        string table;
+        bool unsigned;
+        switch (tag)
+        {
+            case "hasc": table = "OS/2"; offset = 68; unsigned = false; break;
+            case "hdsc": table = "OS/2"; offset = 70; unsigned = false; break;
+            case "hlgp": table = "OS/2"; offset = 74; unsigned = false; break;
+            case "hcla": table = "OS/2"; offset = 74; unsigned = true; break;
+            case "hcld": table = "OS/2"; offset = 76; unsigned = true; break;
+            case "vasc": table = "vhea"; offset = 4; unsigned = false; break;
+            case "vdsc": table = "vhea"; offset = 6; unsigned = false; break;
+            case "vlgp": table = "vhea"; offset = 8; unsigned = false; break;
+            case "hcrs": table = "hhea"; offset = 16; unsigned = false; break;
+            case "hcrn": table = "hhea"; offset = 18; unsigned = false; break;
+            case "hcof": table = "hhea"; offset = 20; unsigned = false; break;
+            case "vcrs": table = "vhea"; offset = 10; unsigned = false; break;
+            case "vcrn": table = "vhea"; offset = 12; unsigned = false; break;
+            case "vcof": table = "vhea"; offset = 14; unsigned = false; break;
+            case "xhgt": table = "OS/2"; offset = 86; unsigned = false; break;
+            case "cpht": table = "OS/2"; offset = 88; unsigned = false; break;
+            default: return;
+        }
+        if (!tables.TryGetValue(table, out var bytes) || offset + 2 > bytes.Length)
+            return;
+        int value = unsigned ? U16(bytes, offset) : I16(bytes, offset);
+        int changed = unsigned ? Unsigned(value + delta) : Signed(value + delta);
+        Put16(bytes, offset, changed);
     }
 
     private static double[] Normalize(byte[] fvar, byte[]? avar, IReadOnlyDictionary<string, float> requested)

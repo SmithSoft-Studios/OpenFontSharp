@@ -257,7 +257,7 @@ var instance = FontSubsetter.Subset(fontBytes, usedGlyphIds,
     new Dictionary<string, float> { ["wght"] = 700 });
 ```
 
-Axis tags and values are in user coordinates, as declared by `fvar`. Omitted axes use their defaults; values outside an axis range are clamped. Normalization uses `fvar` and `avar`. The static output applies `gvar` outline deltas (including IUP), `HVAR` advance deltas or the `gvar` phantom-point fallback, and `cvar` control-value deltas. Instantiation also occurs when all glyphs are retained; an empty ID map still only means that glyph IDs are unchanged. Existing overloads retain their default-instance behavior. See [variable-font compatibility](docs/COMPATIBILITY.md#truetype-variable-instances) for scope and verification.
+Axis tags and values are in user coordinates, as declared by `fvar`. Omitted axes use their defaults; values outside an axis range are clamped. Normalization uses `fvar` and `avar`. The static output applies `gvar` outline deltas (including IUP), `HVAR` advance deltas or the `gvar` phantom-point fallback, `cvar` control-value deltas, and supported MVAR hhea/OS2 font-wide metrics. `MVAR` private tags are ignored. Instantiation also occurs when all glyphs are retained; an empty ID map still only means that glyph IDs are unchanged. Existing overloads retain their default-instance behavior. avar 2.0 and CFF2 non-default instancing remain unsupported. See [variable-font compatibility](docs/COMPATIBILITY.md#truetype-variable-instances) for scope and verification.
 
 ### Subset simple BMP text and create a PDF ToUnicode map
 
