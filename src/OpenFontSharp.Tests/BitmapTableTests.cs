@@ -21,16 +21,15 @@ public class BitmapTableTests
             includeLayoutTables: false,
             includeColourTables: false,
             includeBitmapTables: true);
-
         Assert.Empty(result.GlyphIdMap);
         Assert.Equal(bytes, result.FontData);
     }
 
     [Fact]
-    public void OptInBitmapSubsetRejectsPartialStrikeRewrite()
+    public void OptInBitmapSubsetRetainsFormat17PartialStrike()
     {
         byte[] bytes = FontFiles.Bytes(FontFiles.BitmapFlags);
-        Action act = () => FontSubsetter.Subset(
+        var result = FontSubsetter.Subset(
             bytes,
             new HashSet<ushort> { 1 },
             includeUnicodeCmap: false,
@@ -38,7 +37,15 @@ public class BitmapTableTests
             includeColourTables: false,
             includeBitmapTables: true);
 
-        Assert.Throws<NotSupportedException>(act);
+        var subset = FontFiles.Load(result.FontData);
+        Assert.True(subset.IsBitmapFont);
+        Assert.Equal(2, subset.GlyphCount);
+        Assert.Equal((ushort)1, result.GlyphIdMap[1]);
+        using var output = new MemoryStream();
+        subset.ReadBitmapContent(subset.GetGlyph(1), output);
+        Assert.Equal(
+            "83823B1A158220CA444523D24DCD13F37378513A361F20303098CB732B76B22F",
+            Convert.ToHexString(SHA256.HashData(output.ToArray())));
     }
 
     [Fact]
