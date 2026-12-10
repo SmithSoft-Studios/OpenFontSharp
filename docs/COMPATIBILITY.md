@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Opt-in `includeBitmapTables: true` subsetting does not yet rewrite CBLC/CBDT or EBLC/EBDT strike arrays. Partial bitmap-only subsets throw `NotSupportedException`; full bitmap fonts remain returned whole. Default subsetting behavior is unchanged.
+
 Opt-in layout subsets retain supported GPOS PairPos format 1 kern lookups and remap first/second glyph IDs. PairPos format 2 and device-table ValueRecords are not retained.
 
 Basic Latin shaping applies GPOS MarkToMark lookup type 6 in opt-in mode after mark-to-base positioning. If GDEF glyph-class Mark is unavailable, the immediately previous Mark2 coverage glyph is used as the attachment base. Mark-to-ligature and complex-script shaping remain unsupported.
