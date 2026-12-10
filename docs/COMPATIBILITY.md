@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Opt-in layout subsets retain supported GPOS PairPos format 1 kern lookups and remap first/second glyph IDs. PairPos format 2 and device-table ValueRecords are not retained.
+
 Basic Latin shaping applies GPOS MarkToMark lookup type 6 in opt-in mode after mark-to-base positioning. If GDEF glyph-class Mark is unavailable, the immediately previous Mark2 coverage glyph is used as the attachment base. Mark-to-ligature and complex-script shaping remain unsupported.
 
 Opt-in `includeColourTables: true` subsetting retains compatible COLR version 0 records and CPAL palettes, remapping base and layer glyph IDs. COLR version 1 and bitmap-table retention remain unsupported. Existing subsetting overloads omit color tables by default.
