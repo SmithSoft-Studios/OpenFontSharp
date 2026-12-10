@@ -8,6 +8,21 @@ namespace OpenFontSharp.Tests;
 public class BitmapTableTests
 {
     [Fact]
+    public void OptInBitmapSubsetRejectsPartialStrikeRewrite()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.BitmapFlags);
+        Action act = () => FontSubsetter.Subset(
+            bytes,
+            new HashSet<ushort> { 1 },
+            includeUnicodeCmap: false,
+            includeLayoutTables: false,
+            includeColourTables: false,
+            includeBitmapTables: true);
+
+        Assert.Throws<NotSupportedException>(act);
+    }
+
+    [Fact]
     public void RealColorBitmap_ReadsGlyphMetricsAndPngPayloads()
     {
         byte[] bytes = FontFiles.Bytes(FontFiles.BitmapFlags);

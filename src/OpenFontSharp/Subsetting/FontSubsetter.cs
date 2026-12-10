@@ -94,7 +94,7 @@ public static class FontSubsetter
     /// <exception cref="NotSupportedException">The input cannot be subset, the selected Unicode cmap format is unsupported, or its BMP mappings exceed the format 4 length limit.</exception>
     public static SubsetResult Subset(byte[] fontData, ISet<ushort> usedGlyphIds, bool includeUnicodeCmap)
         => Subset(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics: false,
-            includeLayoutTables: false, includeColourTables: false);
+            includeLayoutTables: false, includeColourTables: false, includeBitmapTables: false);
 
     /// <summary>Subsets a font with optional Unicode cmap and supported layout-table retention.</summary>
     /// <param name="fontData">The original standalone font or WOFF1/WOFF2 bytes.</param>
@@ -108,7 +108,8 @@ public static class FontSubsetter
         bool includeUnicodeCmap,
         bool includeLayoutTables)
         => Subset(fontData, usedGlyphIds, includeUnicodeCmap,
-            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables: false);
+            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables: false,
+            includeBitmapTables: false);
 
     /// <summary>Subsets a font with optional Unicode cmap, layout and compatible COLR/CPAL retention.</summary>
     /// <param name="fontData">The original standalone font or WOFF1/WOFF2 bytes.</param>
@@ -124,7 +125,27 @@ public static class FontSubsetter
         bool includeLayoutTables,
         bool includeColourTables)
         => Subset(fontData, usedGlyphIds, includeUnicodeCmap,
-            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables);
+            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables,
+            includeBitmapTables: false);
+
+    /// <summary>Subsets a font with optional layout, colour and bitmap-table retention controls.</summary>
+    /// <param name="fontData">The original standalone font or WOFF1/WOFF2 bytes.</param>
+    /// <param name="usedGlyphIds">Glyph IDs mapped or shaped against the original font.</param>
+    /// <param name="includeUnicodeCmap">Whether to retain Unicode cmap mappings.</param>
+    /// <param name="includeLayoutTables">Whether to retain supported GSUB ligature and GPOS lookups.</param>
+    /// <param name="includeColourTables">Whether to retain compatible COLR v0 and CPAL tables.</param>
+    /// <param name="includeBitmapTables">Whether to enable opt-in CBLC/CBDT handling.</param>
+    /// <returns>The subset font and old-to-new glyph-ID map.</returns>
+    public static SubsetResult Subset(
+        byte[] fontData,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables,
+        bool includeColourTables,
+        bool includeBitmapTables)
+        => Subset(fontData, usedGlyphIds, includeUnicodeCmap,
+            preserveVerticalMetrics: false, includeLayoutTables, includeColourTables,
+            includeBitmapTables);
 
     private static SubsetResult Subset(
         byte[] fontData,
@@ -132,7 +153,8 @@ public static class FontSubsetter
         bool includeUnicodeCmap,
         bool preserveVerticalMetrics,
         bool includeLayoutTables,
-        bool includeColourTables)
+        bool includeColourTables,
+        bool includeBitmapTables)
     {
         ArgumentNullException.ThrowIfNull(fontData);
         ArgumentNullException.ThrowIfNull(usedGlyphIds);
@@ -141,7 +163,7 @@ public static class FontSubsetter
         {
             case FontContainerFormat.TrueType:
             case FontContainerFormat.OpenTypeCff:
-                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
+                return SubsetSfnt(fontData, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables, includeBitmapTables);
 
             case FontContainerFormat.Woff:
                 byte[] sfnt;
@@ -153,7 +175,7 @@ public static class FontSubsetter
                 {
                     throw new NotSupportedException("The WOFF font could not be decoded, so it cannot be subset.", ex);
                 }
-                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
+                return SubsetSfnt(sfnt, usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables, includeBitmapTables);
 
             case FontContainerFormat.Collection:
                 throw new NotSupportedException(
@@ -161,7 +183,7 @@ public static class FontSubsetter
                     "FontSubsetter.Subset(fontData, fontIndex, usedGlyphIds).");
 
             case FontContainerFormat.Woff2:
-                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables);
+                return SubsetSfnt(WebFont.Woff2Converter.ToSfnt(fontData), usedGlyphIds, includeUnicodeCmap, preserveVerticalMetrics, includeLayoutTables, includeColourTables, includeBitmapTables);
 
             default:
                 throw new NotSupportedException(
@@ -261,6 +283,24 @@ public static class FontSubsetter
         bool includeUnicodeCmap,
         bool includeLayoutTables,
         bool includeColourTables)
+        => Subset(typeface, usedGlyphIds, includeUnicodeCmap, includeLayoutTables,
+            includeColourTables, includeBitmapTables: false);
+
+    /// <summary>Subsets a parsed font with optional layout, colour and bitmap-table controls.</summary>
+    /// <param name="typeface">The parsed font with retained source bytes.</param>
+    /// <param name="usedGlyphIds">Glyph IDs mapped or shaped against the original font.</param>
+    /// <param name="includeUnicodeCmap">Whether to retain Unicode cmap mappings.</param>
+    /// <param name="includeLayoutTables">Whether to retain supported GSUB ligature and GPOS lookups.</param>
+    /// <param name="includeColourTables">Whether to retain compatible COLR v0 and CPAL tables.</param>
+    /// <param name="includeBitmapTables">Whether to enable opt-in CBLC/CBDT handling.</param>
+    /// <returns>The subset font and old-to-new glyph-ID map.</returns>
+    public static SubsetResult Subset(
+        Typeface typeface,
+        ISet<ushort> usedGlyphIds,
+        bool includeUnicodeCmap,
+        bool includeLayoutTables,
+        bool includeColourTables,
+        bool includeBitmapTables)
     {
         ArgumentNullException.ThrowIfNull(typeface);
 
@@ -275,10 +315,29 @@ public static class FontSubsetter
         var result = Subset(original, usedGlyphIds, includeUnicodeCmap,
             typeface._alignCompositePoints && !typeface.WasTableSkipped("vmtx"),
             includeLayoutTables,
-            includeColourTables);
+            includeColourTables,
+            includeBitmapTables);
         return ReferenceEquals(result.FontData, original)
             ? result with { FontData = (byte[])original.Clone() }
             : result;
+    }
+
+    private static bool HasBitmapTables(byte[] fontData)
+    {
+        if (fontData.Length < 12)
+            return false;
+        ushort count = BinaryPrimitives.ReadUInt16BigEndian(fontData.AsSpan(4));
+        if (count > 4096 || 12 + count * 16 > fontData.Length)
+            return false;
+        for (int i = 0; i < count; i++)
+        {
+            int record = 12 + i * 16;
+            ReadOnlySpan<byte> tag = fontData.AsSpan(record, 4);
+            if (tag.SequenceEqual("CBLC"u8) || tag.SequenceEqual("CBDT"u8) ||
+                tag.SequenceEqual("EBLC"u8) || tag.SequenceEqual("EBDT"u8))
+                return true;
+        }
+        return false;
     }
 
     private static SubsetResult SubsetSfnt(
@@ -287,11 +346,15 @@ public static class FontSubsetter
         bool includeUnicodeCmap,
         bool preserveVerticalMetrics,
         bool includeLayoutTables,
-        bool includeColourTables)
+        bool includeColourTables,
+        bool includeBitmapTables)
     {
         var tables = RawTtfTables.TryRead(fontData);
         if (tables is null)
         {
+            if (includeBitmapTables && HasBitmapTables(fontData))
+                throw new NotSupportedException(
+                    "Bitmap strike subsetting is not supported yet; pass a subset containing every bitmap glyph or use the full font.");
             // A TrueType-flavoured font without usable glyf/loca (bitmap-only, or a
             // table directory we cannot follow). Returned whole, its outlines — if
             // any — are intact; the caller sees an empty map and embeds the full font.
