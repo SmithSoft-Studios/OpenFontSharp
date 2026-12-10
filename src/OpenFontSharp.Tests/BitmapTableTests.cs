@@ -148,6 +148,31 @@ public class BitmapTableTests
     }
 
     [Theory]
+    [InlineData(1, 18)]
+    [InlineData(5, 19)]
+    public void SyntheticCbLCFormats18And19RemapPartialSubset(int indexFormat, int imageFormat)
+    {
+        var (location, data) = BitmapTables(color: true, indexFormat, requestedImage: imageFormat);
+        using var font = Font(color: true, location, data);
+        byte[] bytes = font.ToArray();
+
+        var result = FontSubsetter.Subset(
+            bytes,
+            new HashSet<ushort> { 3 },
+            includeUnicodeCmap: false,
+            includeLayoutTables: false,
+            includeColourTables: false,
+            includeBitmapTables: true);
+
+        var subset = FontFiles.Load(result.FontData);
+        Assert.True(subset.IsBitmapFont);
+        Assert.Equal(2, subset.GlyphCount);
+        using var output = new MemoryStream();
+        subset.ReadBitmapContent(subset.GetGlyph(1), output);
+        Assert.True(output.Length > 0);
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(false, 2)]
     [InlineData(false, 3)]

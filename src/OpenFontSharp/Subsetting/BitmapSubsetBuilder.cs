@@ -203,17 +203,20 @@ internal static class BitmapSubsetBuilder
             throw new InvalidDataException("The CBLC strike header is truncated.");
 
         var retained = new SortedSet<ushort>(glyphIds.Where(g => g != 0));
-        var records = new List<(ushort OldGlyph, ushort NewGlyph, byte[] MetricsAndImage)>();
+        var records = new List<(ushort OldGlyph, ushort NewGlyph, ushort ImageFormat, byte[]? SharedMetrics, byte[] MetricsAndImage)>();
         foreach (ushort oldGlyph in retained)
         {
             if (!glyphIdMap.TryGetValue(oldGlyph, out ushort newGlyph))
                 continue;
-            byte[]? data = FindFormat17Image(cblc, cbdt, oldGlyph);
+            byte[]? data = FindPngImage(cblc, cbdt, oldGlyph, out ushort imageFormat, out byte[]? sharedMetrics);
             if (data is not null)
-                records.Add((oldGlyph, newGlyph, data));
+                records.Add((oldGlyph, newGlyph, imageFormat, sharedMetrics, data));
         }
         if (records.Count == 0)
-            throw new NotSupportedException("No retained glyph has a supported format-17 CBDT image.");
+            throw new NotSupportedException("No retained glyph has a supported CBDT image format 17, 18 or 19.");
+        ushort retainedImageFormat = records[0].ImageFormat;
+        if (records.Any(r => r.ImageFormat != retainedImageFormat))
+            throw new NotSupportedException("Mixed CBDT PNG image formats are not supported.");
 
         var sourceStrike = cblc.AsSpan(8, 48).ToArray();
         ushort first = records.Min(r => r.NewGlyph);
@@ -224,8 +227,9 @@ internal static class BitmapSubsetBuilder
         var cbdtPayload = new List<byte[]>();
         foreach (var record in records)
         {
-            if (record.MetricsAndImage.Length < 9)
-                throw new InvalidDataException("The CBDT format-17 record is truncated.");
+            int minimumLength = retainedImageFormat == 18 ? 12 : retainedImageFormat == 19 ? 4 : 9;
+            if (record.MetricsAndImage.Length < minimumLength)
+                throw new InvalidDataException($"The CBDT format-{retainedImageFormat} record is truncated.");
             cbdtPayload.Add(record.MetricsAndImage);
         }
 
@@ -236,13 +240,35 @@ internal static class BitmapSubsetBuilder
             .ToArray();
 
         using var subtable = new MemoryStream();
-        WriteU16(subtable, 1);
-        WriteU16(subtable, 17);
-        WriteU32(subtable, 4);
-        for (int i = 0; i <= ranges.Length; i++)
+        if (retainedImageFormat == 19)
         {
-            int length = i == 0 ? 0 : ranges.Take(i).Sum(r => r.MetricsAndImage.Length);
-            WriteU32(subtable, (uint)length);
+            byte[]? sharedMetrics = records[0].SharedMetrics ??
+                throw new InvalidDataException("CBDT format-19 requires shared index metrics.");
+            if (records.Any(r => r.SharedMetrics is null ||
+                !r.SharedMetrics.AsSpan().SequenceEqual(sharedMetrics)))
+                throw new InvalidDataException("Inconsistent shared metrics in CBDT format-19 ranges.");
+            uint imageSize = checked((uint)records[0].MetricsAndImage.Length);
+            if (records.Any(r => r.MetricsAndImage.Length != (int)imageSize))
+                throw new InvalidDataException("Inconsistent CBDT format-19 image sizes.");
+            WriteU16(subtable, 5);
+            WriteU16(subtable, 19);
+            WriteU32(subtable, 4);
+            WriteU32(subtable, imageSize);
+            subtable.Write(sharedMetrics);
+            WriteU32(subtable, checked((uint)ranges.Length));
+            foreach (var range in ranges)
+                WriteU16(subtable, range.NewGlyph);
+        }
+        else
+        {
+            WriteU16(subtable, 1);
+            WriteU16(subtable, retainedImageFormat);
+            WriteU32(subtable, 4);
+            for (int i = 0; i <= ranges.Length; i++)
+            {
+                int length = i == 0 ? 0 : ranges.Take(i).Sum(r => r.MetricsAndImage.Length);
+                WriteU32(subtable, (uint)length);
+            }
         }
 
         using var indexArray = new MemoryStream();
@@ -283,15 +309,22 @@ internal static class BitmapSubsetBuilder
         WriteU16(output, 0);
         foreach (ushort oldGlyph in retained)
         {
-            byte[]? data = FindFormat17Image(cblc, cbdt, oldGlyph);
+            byte[]? data = FindPngImage(cblc, cbdt, oldGlyph, out _, out _);
             if (data is not null)
                 output.Write(data);
         }
         return output.ToArray();
     }
 
-    private static byte[]? FindFormat17Image(byte[] cblc, byte[] cbdt, ushort glyph)
+    private static byte[]? FindPngImage(
+        byte[] cblc,
+        byte[] cbdt,
+        ushort glyph,
+        out ushort imageFormat,
+        out byte[]? sharedMetrics)
     {
+        imageFormat = 0;
+        sharedMetrics = null;
         if (cblc.Length < 56)
             throw new InvalidDataException("The CBLC strike header is truncated.");
         uint arrayOffset = ReadU32(cblc, 8);
@@ -313,10 +346,11 @@ internal static class BitmapSubsetBuilder
             if (subtable + 8 > cblc.Length)
                 throw new InvalidDataException("The CBLC index subtable is truncated.");
             ushort format = ReadU16(cblc, (int)subtable);
-            ushort imageFormat = ReadU16(cblc, (int)subtable + 2);
+            ushort sourceImageFormat = ReadU16(cblc, (int)subtable + 2);
             uint imageDataOffset = ReadU32(cblc, (int)subtable + 4);
-            if (imageFormat != 17)
-                throw new NotSupportedException("Only CBDT image format 17 is supported.");
+            if (sourceImageFormat is not (17 or 18 or 19))
+                throw new NotSupportedException("Only CBDT image formats 17, 18 and 19 are supported.");
+            imageFormat = sourceImageFormat;
 
             uint recordOffset = 0;
             uint recordLength = 0;
@@ -345,6 +379,8 @@ internal static class BitmapSubsetBuilder
                 uint imageSize = ReadU32(cblc, (int)subtable + 8);
                 if (imageSize == 0)
                     throw new InvalidDataException("CBLC format-2 image size is zero.");
+                if (sourceImageFormat == 19)
+                    sharedMetrics = cblc.AsSpan((int)subtable + 12, 8).ToArray();
                 recordOffset = imageDataOffset + (uint)(glyph - first) * imageSize;
                 recordLength = imageSize;
             }
@@ -356,6 +392,8 @@ internal static class BitmapSubsetBuilder
                 uint glyphCount = ReadU32(cblc, (int)subtable + 20);
                 if (imageSize == 0)
                     throw new InvalidDataException("CBLC format-5 image size is zero.");
+                if (sourceImageFormat == 19)
+                    sharedMetrics = cblc.AsSpan((int)subtable + 12, 8).ToArray();
                 if (subtable + 24 + glyphCount * 2 > cblc.Length)
                     throw new InvalidDataException("The CBLC format-5 glyph array is truncated.");
                 int glyphPosition = -1;
@@ -427,10 +465,18 @@ internal static class BitmapSubsetBuilder
             if (recordOffset + recordLength > cbdt.Length)
                 throw new InvalidDataException("The CBDT glyph image is outside the table.");
             byte[] imageRecord = cbdt.AsSpan((int)recordOffset, (int)recordLength).ToArray();
-            if (imageRecord.Length < 9)
-                throw new InvalidDataException("The CBDT format-17 record is truncated.");
-            uint dataLength = ReadU32(imageRecord, 5);
-            if (dataLength > imageRecord.Length - 9)
+            int metricsLength = sourceImageFormat switch
+            {
+                17 => 5,
+                18 => 8,
+                19 => 0,
+                _ => throw new InvalidDataException("Unsupported CBDT PNG image format.")
+            };
+            int lengthFieldOffset = metricsLength;
+            if (imageRecord.Length < lengthFieldOffset + 4)
+                throw new InvalidDataException($"The CBDT format-{sourceImageFormat} record is truncated.");
+            uint dataLength = ReadU32(imageRecord, lengthFieldOffset);
+            if (dataLength > imageRecord.Length - lengthFieldOffset - 4)
                 throw new InvalidDataException("The CBDT PNG payload is truncated.");
             return imageRecord;
         }
