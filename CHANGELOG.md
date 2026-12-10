@@ -21,6 +21,9 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Support CBLC index formats 2, 3 and 5 for format-17 CBDT partial bitmap subsets. Fixed-size, 16-bit offset and sparse glyph arrays are remapped; format 4 and other EBLC/EBDT cases remain unsupported.
+- Extend CBLC/CBDT partial bitmap subsetting to index formats 2, 3 and 5 with CBDT image format 17. Format 4, EBLC/EBDT and composite/image formats remain unsupported.
+- Support CBLC index format 3 for format-17 CBDT partial bitmap subsets. Formats 2 and 5 remain unsupported; EBLC/EBDT and composite formats are unchanged.
 - Add avar 2.0 segment-map and VarStore normalization support for TrueType variable-font instancing, including VarIdxMap-backed delta indices. Synthetic and FontTools avar2 fixtures are covered; real-font coverage remains limited.
 - Add CBLC/CBDT format-1/index-format-1 format-17 partial bitmap subsets for licensed real-font fixtures. Retained PNG payloads, metrics and glyph ranges are rebuilt with remapped IDs; other bitmap index/image formats remain unsupported.
 - Complete opt-in bitmap subsetting behavior remains limited: CBLC/CBDT bitmap fonts are returned whole when every glyph is retained, while partial subsets reject strike rewriting explicitly.

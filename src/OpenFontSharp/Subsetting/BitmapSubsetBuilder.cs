@@ -292,21 +292,75 @@ internal static class BitmapSubsetBuilder
             ushort format = ReadU16(cblc, (int)subtable);
             ushort imageFormat = ReadU16(cblc, (int)subtable + 2);
             uint imageDataOffset = ReadU32(cblc, (int)subtable + 4);
-            if (format != 1)
-                throw new NotSupportedException("Only CBLC index format 1 is supported.");
             if (imageFormat != 17)
                 throw new NotSupportedException("Only CBDT image format 17 is supported.");
 
-            uint count = (uint)(last - first + 1);
-            if (subtable + 8 + (count + 1) * 4 > cblc.Length)
-                throw new InvalidDataException("The CBLC offset array is truncated.");
-            int indexInRange = glyph - first;
-            uint previous = ReadU32(cblc, (int)subtable + 8 + indexInRange * 4);
-            uint next = ReadU32(cblc, (int)subtable + 8 + (indexInRange + 1) * 4);
-            if (next < previous)
-                throw new InvalidDataException("CBLC offsets are out of order.");
-            uint recordOffset = imageDataOffset + previous;
-            uint recordLength = next - previous;
+            uint recordOffset;
+            uint recordLength;
+            if (format is 1 or 3)
+            {
+                uint count = (uint)(last - first + 1);
+                uint offsetSize = format == 1 ? 4u : 2u;
+                if (subtable + 8 + (count + 1) * offsetSize > cblc.Length)
+                    throw new InvalidDataException("The CBLC offset array is truncated.");
+                int indexInRange = glyph - first;
+                uint previous = format == 1
+                    ? ReadU32(cblc, (int)subtable + 8 + indexInRange * 4)
+                    : ReadU16(cblc, (int)subtable + 8 + indexInRange * 2);
+                uint next = format == 1
+                    ? ReadU32(cblc, (int)subtable + 8 + (indexInRange + 1) * 4)
+                    : ReadU16(cblc, (int)subtable + 8 + (indexInRange + 1) * 2);
+                if (next < previous)
+                    throw new InvalidDataException("CBLC offsets are out of order.");
+                recordOffset = imageDataOffset + previous;
+                recordLength = next - previous;
+            }
+            else if (format == 2)
+            {
+                if (subtable + 20 > cblc.Length)
+                    throw new InvalidDataException("The CBLC format-2 subtable is truncated.");
+                uint imageSize = ReadU32(cblc, (int)subtable + 8);
+                if (imageSize == 0)
+                    throw new InvalidDataException("CBLC format-2 image size is zero.");
+                recordOffset = imageDataOffset + (uint)(glyph - first) * imageSize;
+                recordLength = imageSize;
+            }
+            else if (format == 5)
+            {
+                if (subtable + 20 > cblc.Length)
+                    throw new InvalidDataException("The CBLC format-5 subtable is truncated.");
+                uint imageSize = ReadU32(cblc, (int)subtable + 8);
+                uint glyphCount = ReadU32(cblc, (int)subtable + 20);
+                if (imageSize == 0)
+                    throw new InvalidDataException("CBLC format-5 image size is zero.");
+                if (subtable + 24 + glyphCount * 2 > cblc.Length)
+                    throw new InvalidDataException("The CBLC format-5 glyph array is truncated.");
+                int glyphPosition = -1;
+                ushort previousSparseGlyph = 0;
+                for (uint j = 0; j < glyphCount; j++)
+                {
+                    ushort sparseGlyph = ReadU16(cblc, (int)subtable + 24 + (int)j * 2);
+                    if (sparseGlyph == glyph)
+                    {
+                        glyphPosition = (int)j;
+                        break;
+                    }
+                    if (j > 0)
+                    {
+                        if (sparseGlyph <= previousSparseGlyph)
+                            throw new InvalidDataException("CBLC format-5 glyph IDs are not ordered.");
+                    }
+                    previousSparseGlyph = sparseGlyph;
+                }
+                if (glyphPosition < 0)
+                    continue;
+                recordOffset = imageDataOffset + (uint)glyphPosition * imageSize;
+                recordLength = imageSize;
+            }
+            else
+            {
+                throw new NotSupportedException($"CBLC index format {format} is not supported.");
+            }
             if (recordOffset + recordLength > cbdt.Length)
                 throw new InvalidDataException("The CBDT glyph image is outside the table.");
             byte[] imageRecord = cbdt.AsSpan((int)recordOffset, (int)recordLength).ToArray();
