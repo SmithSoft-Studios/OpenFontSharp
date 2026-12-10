@@ -72,6 +72,46 @@ public class VariableSubsetTests
     }
 
     [Fact]
+    public void FontToolsSyntheticAvar2FixtureInstantiatesWithoutUnexpectedException()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..",
+            "Resources", "Fonts", "Synthetic", "Avar2-Region-Endpoints.ttf");
+        byte[] source = File.ReadAllBytes(path);
+        var result = FontSubsetter.Subset(
+            source,
+            new HashSet<ushort> { 0, 1, 2, 3, 4 },
+            new Dictionary<string, float> { ["wght"] = 700, ["wdth"] = 100 });
+        var output = SfntInspector.Parse(result.FontData);
+        output.Has("fvar").Should().BeFalse();
+        output.Has("avar").Should().BeFalse();
+        output.Has("gvar").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Avar2WithoutVarStoreAndVarIdxMapNormalizesNormally()
+    {
+        var font = Font();
+        var source = SfntInspector.Parse(font);
+        byte[] avar =
+        [
+            .. Words(2, 0, 0, 1),
+            .. Words(3, -16384, -16384, 0, 0, 16384, 16384),
+            .. Dwords(0, 0),
+        ];
+
+        var instancerType = typeof(FontSubsetter).Assembly.GetType("OpenFontSharp.Subsetting.VariableFontInstancer")!;
+        var budgetType = instancerType.GetNestedType("Budget",
+            System.Reflection.BindingFlags.NonPublic)!;
+        var budget = Activator.CreateInstance(budgetType)!;
+        var normalize = instancerType.GetMethod("Normalize",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        double[] coords = (double[])normalize.Invoke(null,
+            [source.Bytes("fvar"), avar, new Dictionary<string, float> { ["wght"] = 900 }, budget])!;
+
+        coords.Should().Equal(1.0);
+    }
+
+    [Fact]
     public void SharedPeakAndSharedPointNumbersWork()
     {
         var result = FontSubsetter.Subset(Font(shared: true), new HashSet<ushort> { 1 },
