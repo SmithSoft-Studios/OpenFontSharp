@@ -76,8 +76,8 @@ internal static class VariableFontInstancer
             if (requested.Count != 0) throw new ArgumentException("The font has no variation axes.", nameof(requested));
             return data;
         }
-        var coordinates = Normalize(Required("fvar"), tables.GetValueOrDefault("avar"), requested);
         var budget = new Budget();
+        var coordinates = Normalize(Required("fvar"), tables.GetValueOrDefault("avar"), requested, budget);
         var head = Required("head"); var maxp = Required("maxp"); var hhea = Required("hhea");
         int glyphCount = U16(maxp, 4), metricCount = U16(hhea, 34);
         if (glyphCount == 0 || metricCount == 0 || metricCount > glyphCount) throw Bad();
@@ -259,7 +259,7 @@ internal static class VariableFontInstancer
         Put16(bytes, offset, changed);
     }
 
-    private static double[] Normalize(byte[] fvar, byte[]? avar, IReadOnlyDictionary<string, float> requested)
+    private static double[] Normalize(byte[] fvar, byte[]? avar, IReadOnlyDictionary<string, float> requested, Budget budget)
     {
         var r = new Reader(fvar);
         if (r.U16() != 1 || r.U16() != 0) throw Bad();
@@ -283,11 +283,15 @@ internal static class VariableFontInstancer
         if (avar is null) return coords;
         var a = new Reader(avar);
         int major = a.U16(), minor = a.U16();
-        if (major != 1 || minor != 0) throw new NotSupportedException("Only avar version 1.0 is supported.");
+        if (major is not (1 or 2) || minor != 0)
+            throw new NotSupportedException("Only avar versions 1.0 and 2.0 are supported.");
         a.U16(); if (a.U16() != count) throw Bad();
         for (int i = 0; i < count; i++)
         {
-            int n = a.U16(); if (n < 3 || n > a.Remaining / 4) throw Bad();
+            int n = a.U16();
+            if (major == 2 && n == 0)
+                continue;
+            if (n < 3 || n > a.Remaining / 4) throw Bad();
             double previousFrom = -2, previousTo = -2, mapped = coords[i];
             bool neg = false, zero = false, pos = false;
             for (int j = 0; j < n; j++)
@@ -301,6 +305,34 @@ internal static class VariableFontInstancer
             }
             if (!neg || !zero || !pos) throw Bad();
             coords[i] = mapped;
+        }
+        if (major >= 2)
+        {
+            if (a.Remaining < 8) throw Bad();
+            int varIdxMapOffset = a.Offset();
+            int varStoreOffset = a.Offset();
+            var store = varStoreOffset == 0
+                ? null
+                : new ItemStore(avar, varStoreOffset, coords, budget);
+            for (int i = 0; i < count; i++)
+            {
+                int v = (int)Math.Round(coords[i] * 16384d);
+                v = Math.Clamp(v, -16384, 16384);
+                if (store != null)
+                {
+                    var index = varIdxMapOffset == 0
+                        ? (i, 0)
+                        : MapIndex(avar, varIdxMapOffset, i);
+                    if (varIdxMapOffset == 0 && i >= store.Count)
+                    {
+                        coords[i] = v / 16384d;
+                        continue;
+                    }
+                    v += (int)Math.Round(store.Delta(index));
+                    v = Math.Clamp(v, -16384, 16384);
+                }
+                coords[i] = v / 16384d;
+            }
         }
         return coords;
     }
@@ -511,6 +543,7 @@ internal static class VariableFontInstancer
         private readonly double[] scalars;
         private readonly Budget budget;
         private readonly Dictionary<(int Outer, int Inner), double> cache = [];
+        internal int Count => offsets.Length;
         internal ItemStore(byte[] bytes, int offset, double[] coords, Budget workBudget)
         {
             data = bytes; origin = offset; budget = workBudget;

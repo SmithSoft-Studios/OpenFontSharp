@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Avar 2.0 is supported alongside avar 1.0 for TrueType axis instancing. Empty segment maps, VarIdxMap-backed delta indices and VarStore region deltas are handled; malformed counts, offsets and unsupported maps throw InvalidDataException or NotSupportedException. CFF2 non-default instancing remains unsupported. A synthetic FontTools avar2 endpoint fixture is committed for validation; no real-font avar2 outline comparison is claimed.
+
 Opt-in `includeBitmapTables: true` subsetting supports CBLC index format 1 and CBDT image format 17. Retained PNG payloads and small glyph metrics are rebuilt with remapped glyph IDs; full bitmap fonts remain returned whole. EBLC/EBDT and other CBLC/CBDT index/image formats remain unsupported, and no composite formats are rewritten.
 
 Opt-in layout subsets retain supported GPOS PairPos format 1 kern lookups and remap first/second glyph IDs. PairPos format 2 and device-table ValueRecords are not retained.
