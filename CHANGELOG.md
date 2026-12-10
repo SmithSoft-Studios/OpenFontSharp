@@ -2,76 +2,22 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org) and are set by git tags (`vMAJOR.MINOR.PATCH[-prerelease]`, matching `<Version>` in `src/OpenFontSharp/OpenFontSharp.csproj`).
 
-## [Unreleased]
+## [1.5.0]
 
 ### Added
-- Add an optional `--truetype-loading` benchmark mode that isolates real-font glyph loading from advanced-layout table parsing.
-- Add `FontReadOptions.RetainOriginalFontData` as an opt-in way to skip retaining source bytes when typeface-based subsetting is not needed.
-- Add an optional `--source-retention` benchmark mode comparing load allocations and retained memory with source retention enabled and disabled.
-- Add an optional `--shaping-scaling` benchmark mode for GPOS and non-GPOS text sizes with plain and ligature-heavy inputs.
-- A licensed real-font-derived COLR v0/CPAL fixture with fontTools comparisons, including layer order, foreground color, palette and subset interactions.
-- Linux CI runs the Docker-isolated font-input smoke campaign and its isolation controls in Debug and Release.
-- Add a separate, manually triggered SharpFuzz/AFL++ campaign for bounded coverage-guided font-input testing; it does not change the deterministic PR smoke gate.
-- Real OFL-licensed Source Serif 4 CFF2 and Noto Color Emoji CBLC/CBDT subsets with independent-reference tests.
-- An optional Docker-isolated deterministic font-input smoke harness for reader, subsetting, WOFF/WOFF2 and variable-instance paths; it is not coverage-guided fuzzing.
-- Opt-in `FontReadOptions.AlignCompositePoints` aligns TrueType components using outline or phantom points from the child or parent; default reads retain their prior behavior. Parent phantom indices follow the complete composite outline, and child vertical phantoms require loaded vertical metrics. `UseHalfAdvanceWidthForVerticalPhantomX` optionally selects the observed DirectWrite-compatible coordinate while preserving the previous zero-X default.
-- Reduced TrueType subsets produced from a typeface read with composite alignment preserve and remap loaded vertical metrics. Raw-byte and default typeface subsetting retain their previous behavior.
-- A licensed real-font format-14 cmap fixture and independent-reference tests for default and non-default variation sequences.
-- Opt-in `CharacterMapMode.Unicode` selects one Unicode cmap and avoids interpreting Macintosh character codes as Unicode. Existing reads and default options preserve legacy lookup behavior; missing or unsupported preferred Unicode subtables raise `OpenFontNotSupportedException`.
-- Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
+- Add selective loading through `FontReadOptions`, including opt-out source-byte retention and composite-point alignment.
+- Add Unicode cmap format 4/12 output, WOFF1/WOFF2 conversion and subsetting, CFF2 default-instance subsetting, CID-keyed CFF subsetting, `seac` component retention, and variable TrueType axis-coordinate instancing.
+- Add opt-in GSUB ligature, GPOS pair-position, GDEF GlyphClassDef and COLR v0/CPAL subset retention.
+- Add opt-in CBLC/CBDT PNG image formats 17/18/19 and EBLC/EBDT format 1/5 partial subset rebuilding.
+- Add a deterministic Linux font-input smoke harness and a bounded manual SharpFuzz/AFL++ workflow.
 
 ### Fixed
-- Retain GDEF GlyphClassDef format 1/2 in opt-in layout subsets with remapped glyph IDs and reject reversed, overlapping or out-of-range class ranges with `InvalidDataException`.
-- Add opt-in CBLC/CBDT partial-subset rebuilding for CBDT PNG image formats 17, 18 and 19, with remapped glyph IDs and preserved per-glyph or shared metrics.
-- Add opt-in EBLC/EBDT partial-subset rebuilding for index formats 1 and 2/5 with EBDT image formats 1 and 5, including remapped glyph IDs and preserved metrics.
-- CBLC partial bitmap subsetting now supports index formats 2, 3, 4 and 5 with CBDT format-17 PNG payloads. EBLC/EBDT and composite bitmap formats remain unsupported.
-- Support CBLC index format 4 sparse glyph-ID/offset pairs for format-17 CBDT partial bitmap subsets; EBLC/EBDT and composite formats remain unsupported.
-- Support CBLC index formats 2, 3 and 5 for format-17 CBDT partial bitmap subsets. Fixed-size, 16-bit offset and sparse glyph arrays are remapped; format 4 and other EBLC/EBDT cases remain unsupported.
-- Extend CBLC/CBDT partial bitmap subsetting to index formats 2, 3 and 5 with CBDT image format 17. Format 4, EBLC/EBDT and composite/image formats remain unsupported.
-- Support CBLC index format 3 for format-17 CBDT partial bitmap subsets. Formats 2 and 5 remain unsupported; EBLC/EBDT and composite formats are unchanged.
-- Add avar 2.0 segment-map and VarStore normalization support for TrueType variable-font instancing, including VarIdxMap-backed delta indices. Synthetic and FontTools avar2 fixtures are covered; real-font coverage remains limited.
-- Add CBLC/CBDT format-1/index-format-1 format-17 partial bitmap subsets for licensed real-font fixtures. Retained PNG payloads, metrics and glyph ranges are rebuilt with remapped IDs; other bitmap index/image formats remain unsupported.
-- Complete opt-in bitmap subsetting behavior remains limited: CBLC/CBDT bitmap fonts are returned whole when every glyph is retained, while partial subsets reject strike rewriting explicitly.
-- Add an opt-in bitmap-table subsetting control. Bitmap-only fonts remain whole by default; `includeBitmapTables: true` explicitly rejects partial strike rewriting instead of emitting stale CBLC/CBDT offsets.
-- Retain supported GPOS PairPos format 1 kern lookups in opt-in layout subsets, with remapped first/second glyph IDs and basic positioning ValueRecords.
-- Add Mark-to-Mark GPOS positioning coverage fallback so Mark2 glyphs are found from Mark2 coverage even when GDEF mark classification is absent. Synthetic lookup-type-6 behavior is pinned.
-- Add opt-in COLR v0/CPAL subset retention. The five-boolean overload with `includeColourTables: true` remaps base/layer glyph IDs for retained records and copies CPAL palettes; COLR v1 remains unsupported as an output table.
-- Apply supported MVAR font-wide metric records when instancing TrueType variable fonts. hhea caret-slope fields are no longer overwritten by recomputed xMaxExtent logic; unknown private MVAR tags remain ignored.
-- Add opt-in GSUB ligature lookup retention for reduced subfonts. `FontSubsetter.Subset` overloads with `includeLayoutTables: true` remap supported ligature coverage and component glyph IDs; GPOS, GDEF and unsupported GSUB lookup types remain omitted. Default subsetting behavior is unchanged.
-- Reduce TrueType composite-glyph subsetting allocations by reading component records directly from spans instead of copying glyph records while collecting composite dependencies.
-- Cache GSUB ligature and GPOS feature lookup resolution so repeated shaping threads reuse immutable lookup indices. Valid shaping output is unchanged.
-- Reject WOFF table ranges and original lengths outside representable bounds, CFF negative or out-of-range String IDs, and horizontal-metric glyph indices outside the glyph count with `InvalidDataException` (related to #58).
-- Subsetting rejects a short `hhea` table and table directory entries whose offset plus length overflows 32 bits with `InvalidDataException` instead of `ArgumentException` (related to #58). Valid subset output is unchanged.
-- Reject WOFF 1 files with no tables, implausible or overflowing declared table lengths, and truncated zlib table data with `InvalidDataException` before building output; valid WOFF decoding is unchanged. Relates to #58.
-- The font-input smoke memory control treats container exit 137 as the expected limit signal when Docker does not set `OOMKilled`. Campaign cases killed the same way still fail.
-- Reject malformed `GSUB`/`GPOS` script lists, script offsets, and language-system records with `InvalidDataException`, including font previews.
-- Reject duplicate table tags, invalid `head` magic, missing `hmtx`, and invalid or truncated horizontal metrics with `InvalidDataException` in default and composite-alignment reads.
-- Reject malformed CFF INDEX lengths, charset ranges, dictionary operands, and Type 2 charstrings with `InvalidDataException`. Type 2 subroutine nesting is limited to 10. Unrecognized dictionary operators are ignored.
-- Make SharpFuzz campaign output readable by the workflow runner, fail the job when crash or hang results cannot be inspected, sanitize artifact names that GitHub upload rejects, and skip the AFL++ CPU-governor check on hosted runners.
-- Reject TrueType simple glyphs whose endpoints, instructions, flags or coordinates exceed their `loca` record, and reject invalid contour endpoint ordering and flag repeat counts.
-- CFF outline translation now emits contour-close callbacks before horizontal, vertical and relative moves as needed, without a spurious close before the first move.
-- Reject malformed CFF `rmoveto` operand counts when evaluated in both Debug and Release instead of accepting them in Release.
-- Reject loaded sfnt tables whose declared offset or length extends beyond the source stream with `InvalidDataException`, before seeking.
-- Read the complete `gvar` glyph-offset array, including its terminal entry, accept empty glyph variation ranges, and reject offsets or tuple payloads outside their declared table and glyph boundaries.
-- Capture source bytes for seekable streams other than exact `MemoryStream` instances, when reported length is up to 64 MiB, into a single detached buffer; this reduces allocations for wrappers such as `BufferedStream` while preserving fallback for unavailable or changing lengths.
-- Read composite glyph instructions when any component sets `WE_HAVE_INSTRUCTIONS`, including in default mode; truncated instruction streams are rejected.
-- Reject cyclic, out-of-range, truncated, or excessively expanded TrueType composite glyphs with `InvalidDataException`; nesting and resource limits also apply to otherwise valid fonts.
-- Use binary search for ordered ClassDef format 2 ranges and reject reversed, overlapping, or unordered ranges.
-- Bound cmap formats 0, 6, 12 and 14 to their declared tables; reject invalid format-12 ranges and excessive, duplicate or out-of-range format-14 records with `InvalidDataException`. Valid lookup behavior is unchanged.
-- SVG glyph-index caches are safely published for concurrent first reads.
-- Concurrent cmap and CFF glyph-name lookup caches are safely published; CFF name lookups continue to work after the first lookup and across trim/restore. Debug TrueType and CFF glyph IDs are assigned atomically.
-- Format-4 cmap glyph-array deltas and bounds, and post format-2 custom name indices, are handled correctly. The complex-shaping warning now includes additional Indic blocks.
-- `GetOriginalFontData()` returns a copy, and unchanged typeface-based subset results cannot expose the retained source array. Callers that previously mutated the returned array must retain and modify their own font bytes instead.
+- Harden sfnt, cmap, CFF, GSUB/GPOS, composite-glyph, variable-font, WOFF and bitmap parsing against truncation and hostile counts.
+- Correct GPOS duplicate pair, mark-to-mark fallback, gvar offsets, composite transforms, class-range lookup and source-retention behavior.
+- Preserve `GetOriginalFontData()` copies and make cmap, glyph-name and typeface lookup caches safe for concurrent first use.
 
 ### Performance
-- Reuse captured WOFF2 bytes for decoding standard memory and file streams, avoiding an extra source copy without changing source ownership.
-- Avoid repeated accumulated-outline array copying when assembling multi-component TrueType glyphs; the one-component path and composite safety budgets remain unchanged.
-- Reduce repeated glyph-buffer copying during basic shaping of long ligature-heavy text, preserving substitution order and positioning.
-- Reduce temporary allocations in opt-in GPOS feature selection and skip constructing the GSUB glyph adapter when no `liga`/`clig` lookups are selected; shaping results are unchanged.
-- Reuse the initial shaping glyph buffer as the returned glyph array when substitutions do not change its length, avoiding an intermediate list and result copy.
-- Decode TrueType simple-glyph coordinates directly into point storage, reducing temporary loading allocations without changing valid-font outlines.
-- Reduce source-byte capture allocations for standard memory streams and files up to 64 MiB, retaining existing subsetting and stream ownership behavior.
-- GPOS records use compact value storage and the basic shaper reuses its glyph-list adapter. A reproducible three-font profiling harness compares full and advanced-layout-skipped reads under `tools/OpenFontSharp.Benchmarks`.
+- Reduce source capture, composite assembly, shaping-buffer and GPOS lookup allocations, and reuse the shaping glyph buffer when substitutions do not change glyph count.
 
 ## [1.4.1]
 
