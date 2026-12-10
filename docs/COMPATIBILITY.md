@@ -1,6 +1,6 @@
 # Nullable contracts and compatibility
 
-Opt-in `includeBitmapTables: true` subsetting does not yet rewrite CBLC/CBDT or EBLC/EBDT strike arrays. Partial bitmap-only subsets throw `NotSupportedException`; full bitmap fonts remain returned whole. Default subsetting behavior is unchanged.
+Opt-in `includeBitmapTables: true` subsetting supports CBLC index format 1 and CBDT image format 17. Retained PNG payloads and small glyph metrics are rebuilt with remapped glyph IDs; full bitmap fonts remain returned whole. EBLC/EBDT and other CBLC/CBDT index/image formats remain unsupported, and no composite formats are rewritten.
 
 Opt-in layout subsets retain supported GPOS PairPos format 1 kern lookups and remap first/second glyph IDs. PairPos format 2 and device-table ValueRecords are not retained.
 

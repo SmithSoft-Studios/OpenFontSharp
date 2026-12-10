@@ -359,8 +359,14 @@ public static class FontSubsetter
                                    Enumerable.Range(0, numGlyphs).All(i => usedGlyphIds.Contains((ushort)i));
                 if (requestsAll)
                     return Unchanged(fontData);
-                throw new NotSupportedException(
-                    "Bitmap strike subsetting is not supported yet; pass every bitmap glyph or use the full font.");
+                var (bitmapFont, bitmapMap) = BitmapSubsetBuilder.Build(
+                    fontData, usedGlyphIds, includeUnicodeCmap);
+                return new SubsetResult(
+                    FontData: bitmapFont,
+                    GlyphIdMap: bitmapMap,
+                    RetainedGlyphCount: bitmapMap.Count,
+                    OriginalGlyphCount: numGlyphs,
+                    SubsetPrefix: GenerateSubsetPrefix());
             }
             // A TrueType-flavoured font without usable glyf/loca (bitmap-only, or a
             // table directory we cannot follow). Returned whole, its outlines — if
