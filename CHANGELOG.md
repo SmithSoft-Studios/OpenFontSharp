@@ -22,7 +22,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 
 ### Fixed
 - Retain GDEF GlyphClassDef format 1/2 in opt-in layout subsets with remapped glyph IDs and reject reversed, overlapping or out-of-range class ranges with `InvalidDataException`.
-- Add synthetic EBLC/EBDT format-1 and format-5 partial-subset rejection tests. EBLC strike rewriting remains unsupported.
+- Add opt-in EBLC/EBDT partial-subset rebuilding for index formats 1 and 2/5 with EBDT image formats 1 and 5, including remapped glyph IDs and preserved metrics.
 - CBLC partial bitmap subsetting now supports index formats 2, 3, 4 and 5 with CBDT format-17 PNG payloads. EBLC/EBDT and composite bitmap formats remain unsupported.
 - Support CBLC index format 4 sparse glyph-ID/offset pairs for format-17 CBDT partial bitmap subsets; EBLC/EBDT and composite formats remain unsupported.
 - Support CBLC index formats 2, 3 and 5 for format-17 CBDT partial bitmap subsets. Fixed-size, 16-bit offset and sparse glyph arrays are remapped; format 4 and other EBLC/EBDT cases remain unsupported.
