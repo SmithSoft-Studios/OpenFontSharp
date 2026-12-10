@@ -205,6 +205,14 @@ Regression tests use the bundled Roboto Regular font (Apache-2.0) at 64 truncati
 
 `Woff2Converter.ToSfnt` converts standalone WOFF2 fonts to plain sfnt bytes, including transformed TrueType `glyf`/`loca` and `hmtx` tables. `FontSubsetter.Subset` and `OpenFontReader` use this converter. Supply `Woff2DefaultBrotliDecompressFunc.DecompressHandler` at startup, or pass a decoder directly to the converter. Without a decoder, conversion throws `NotSupportedException`; malformed data throws `InvalidDataException`. Input, declared sfnt size, and reconstructed output are limited to 128 MiB; the decompressed table-data stream is limited to 64 MiB. The converter bounds decompression and reconstruction rather than trusting file-declared allocation sizes. WOFF2 collections remain unsupported.
 
+### Optional Brotli decoder findings
+
+The existing delegate and default-hook API are sufficient as an integration boundary and should remain backward compatible. No third-party decoder is required for library correctness; .NET 10 provides `System.IO.Compression.BrotliStream`, which the tests can use on platforms that ship the runtime implementation. A separate companion package would add packaging and licensing surface, but it would isolate native/platform behavior and allow an explicit decoder dependency.
+
+The recommendation is not to turn Brotli decompression on silently: a built-in managed default would increase library footprint and deployment risk, while platform decoding may vary across AOT/trimming configurations. Prefer retaining the hook, with a small optional companion package or a documented registration helper when demand and licensing constraints justify one. Any future default must validate every callback result, keep write-only bounded output, reject nonzero Brotli return/stream discrepancies, and preserve the host-controlled exception contract.
+
+Trimming and Native AOT need explicit smoke tests before any platform decoder becomes automatic. Existing 128 MiB input/output limits and the 64 MiB transformed-table stream limit should remain unchanged; a decoder is not permitted to bypass them. Companion-package implementation should remain separate from font-table parsing and collection support, and its tests should use the real-font and synthetic WOFF2 fixtures already in the repository.
+
 ### WOFF2 collection findings
 
 The recommended first step is to reconstruct a valid TTC from the decompressed WOFF2 payload, rather than inventing a collection API in the standalone converter. The WOFF2 collection header must be parsed before the shared table directory, member font entries must select table-directory entries without copying shared tables per member, and each member offset must be derived into a bounded TTC `sfnt` layout. The existing TTC preview/member APIs and member-offset overloads can then consume the reconstructed collection unchanged.
