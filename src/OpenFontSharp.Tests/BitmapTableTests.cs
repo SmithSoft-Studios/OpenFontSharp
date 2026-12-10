@@ -95,6 +95,28 @@ public class BitmapTableTests
     }
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(5)]
+    public void SyntheticCbLCIndexFormatsRemapFormat17PartialSubset(int indexFormat)
+    {
+        var (location, data) = BitmapTables(color: true, indexFormat, requestedImage: 17);
+        using var font = Font(color: true, location, data);
+        byte[] bytes = font.ToArray();
+        var result = FontSubsetter.Subset(
+            bytes,
+            new HashSet<ushort> { 3 },
+            includeUnicodeCmap: false,
+            includeLayoutTables: false,
+            includeColourTables: false,
+            includeBitmapTables: true);
+
+        var subset = FontFiles.Load(result.FontData);
+        Assert.True(subset.IsBitmapFont);
+        Assert.Equal(2, subset.GlyphCount);
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(false, 2)]
     [InlineData(false, 3)]
@@ -418,9 +440,16 @@ public class BitmapTableTests
         using var images = new MemoryStream();
         images.Write(color ? new byte[] { 0, 3, 0, 0 } : new byte[] { 0, 2, 0, 0 });
         int imageSize = metricSize + (color ? 4 : 0) + 2;
+        if (indexFormat is 2 or 5 && imageFormat == 17)
+            imageSize = 5 + 4 + 2;
         for (int i = 0; i < (indexFormat == 2 ? 5 : 2); i++)
         {
             if (!shared) images.Write(metrics.AsSpan(0, metricSize));
+            if (indexFormat is 2 or 5 && imageFormat == 17)
+            {
+                images.Write(new byte[] { 2, 8, 254, 3, 9 });
+                images.Write(new byte[] { 0, 0, 0, 2 });
+            }
             if (color) images.Write(new byte[] { 0, 0, 0, 2 });
             images.Write(new byte[] { 0xA5, 0x5A });
         }
