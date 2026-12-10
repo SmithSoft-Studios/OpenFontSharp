@@ -139,7 +139,7 @@ The basic shaper works on UTF-16 characters rather than Unicode runes and is not
 
 Long ligature-heavy runs avoid repeatedly shifting the remaining glyphs after each substitution; benefit varies by font and text. GSUB ligature and GPOS feature lookup indices are cached by the parsed layout table and shared safely across concurrent shaping calls. See the [profiling notes](docs/COMPATIBILITY.md#shared-typefaces-corrected-lookups-and-performance).
 
-For reduced fonts that need supported ligature substitutions, pass `includeLayoutTables: true` to the matching `FontSubsetter.Subset` overload. It retains GSUB ligature lookups and remaps glyph IDs; GPOS, GDEF and unsupported GSUB lookup types are omitted. Existing calls remain layout-less by default.
+For reduced fonts that need supported ligature or kerning lookups, pass `includeLayoutTables: true` to the matching `FontSubsetter.Subset` overload. It retains GSUB ligature lookups and GPOS PairPos format 1 kern lookups with remapped glyph IDs; GDEF, PairPos format 2 and unsupported layout lookup types are omitted. Existing calls remain layout-less by default.
 
 ### Optional outlines and trimming
 
@@ -217,7 +217,7 @@ Reading and subsetting validate lengths, counts and offsets against the data. Tr
 ## Font subsetting
 `OpenFontSharp.Subsetting.FontSubsetter` keeps only the glyphs you use (plus `.notdef` and any composite components), renumbers them contiguously and returns the subset font with an old-to-new glyph id map. After container decoding, TrueType and CFF1 outlines are copied verbatim; CFF2 charstrings are reduced to their default instance and emitted as static CFF1, unless axis coordinates are supplied for TrueType variable-font instantiation.
 
-Opt-in subsetting overloads can retain supported GSUB ligatures and COLR version 0 layers plus CPAL palettes. GSUB, GPOS, GDEF, COLR v1 and bitmap-table support are not implied by the opt-in flags.
+Opt-in subsetting overloads can retain supported GSUB ligatures, GPOS PairPos format 1 kern lookups and COLR version 0 layers plus CPAL palettes. GDEF, GPOS format 2/mark/ligature retention, COLR v1 and bitmap-table support are not implied by the opt-in flags.
 
 TrueType composite closure reads component data directly from glyph spans, avoiding temporary glyph-record copies during subsetting.
 

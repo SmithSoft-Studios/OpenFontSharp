@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using OpenFontSharp.Shaping;
+using OpenFontSharp.Subsetting;
 using OpenFontSharp.Tests.Subsetting;
 
 namespace OpenFontSharp.Tests;
@@ -142,6 +143,36 @@ public class SyntheticGposShapingTests
         result.GlyphIds.Should().HaveCount(2);
         result.XOffsets[1].Should().Be(46 - baseline.Advances[0]);
         result.YOffsets[1].Should().Be(94);
+    }
+
+    [Fact]
+    public void PairPositionFormat1_IsRetainedAndRemappedInSubset()
+    {
+        byte[] source = LoadRobotoBytes();
+        Typeface original = ReadFont(source);
+        var baseline = BasicLatinShaper.Shape(original, "AV");
+        ushort first = baseline.GlyphIds[0];
+        ushort second = baseline.GlyphIds[1];
+        byte[] gposFont = ReplaceTable(source, "GPOS", BuildGpos("kern", 2, BuildPairFormat1(first, second)));
+
+        var result = FontSubsetter.Subset(
+            gposFont,
+            new HashSet<ushort> { 0, first, second },
+            includeUnicodeCmap: true,
+            includeLayoutTables: true,
+            includeColourTables: false);
+
+        SfntInspector.Parse(result.FontData).Has("GPOS").Should().BeTrue();
+        Typeface subset = ReadFont(result.FontData);
+        var shaped = BasicLatinShaper.Shape(subset, "AV",
+            new ShapingOptions { EnableGposPositioning = true });
+
+        shaped.GlyphIds.Should().Equal(
+            result.GlyphIdMap[first],
+            result.GlyphIdMap[second]);
+        shaped.XOffsets.Should().Equal(0, 12);
+        shaped.Advances[0].Should().Be(
+            subset.GetAdvanceWidthFromGlyphIndex(result.GlyphIdMap[first]) - 80);
     }
 
     [Fact]

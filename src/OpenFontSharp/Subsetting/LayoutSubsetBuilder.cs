@@ -8,6 +8,83 @@ internal static class LayoutSubsetBuilder
     private const uint LigaTag = 0x6C696761;
     private const uint CligTag = 0x636C6967;
 
+    internal static byte[] BuildGpos(byte[] gpos, IReadOnlyDictionary<ushort, ushort> glyphIdMap)
+    {
+        ArgumentNullException.ThrowIfNull(gpos);
+        ArgumentNullException.ThrowIfNull(glyphIdMap);
+        if (gpos.Length < 10)
+            throw new InvalidDataException("The GPOS table header is truncated.");
+
+        ushort major = ReadU16(gpos, 0);
+        ushort minor = ReadU16(gpos, 2);
+        if (major != 1)
+            throw new InvalidDataException("Unsupported GPOS major version.");
+        int headerSize = minor == 1 ? 14 : 10;
+        if (gpos.Length < headerSize)
+            throw new InvalidDataException("The GPOS table header is truncated.");
+
+        ushort featureOffset = ReadU16(gpos, 6);
+        ushort lookupOffset = ReadU16(gpos, 8);
+        if (featureOffset == 0 || lookupOffset == 0)
+            return [];
+
+        var kernLookupIndices = ReadFeatureLookupIndices(gpos, featureOffset, [0x6B65726E]);
+        if (kernLookupIndices.Count == 0)
+            return [];
+
+        var lookupOffsets = ReadLookupOffsets(gpos, lookupOffset);
+        var subtableBytes = new List<byte[]>();
+        foreach (ushort lookupIndex in kernLookupIndices)
+        {
+            if (lookupIndex >= lookupOffsets.Count)
+                continue;
+            int lookupStart = lookupOffset + lookupOffsets[lookupIndex];
+            if (lookupStart + 6 > gpos.Length)
+                throw new InvalidDataException("A GPOS lookup is truncated.");
+            ushort lookupType = ReadU16(gpos, lookupStart);
+            if (lookupType != 2)
+                continue;
+            ushort subTableCount = ReadU16(gpos, lookupStart + 4);
+            if (subTableCount == 0)
+                continue;
+            for (ushort i = 0; i < subTableCount; i++)
+            {
+                int offsetPos = lookupStart + 6 + i * 2;
+                if (offsetPos + 2 > gpos.Length)
+                    throw new InvalidDataException("A GPOS lookup offset array is truncated.");
+                int subTableStart = lookupStart + ReadU16(gpos, offsetPos);
+                byte[]? rebuilt = BuildPairPosFormat1(gpos, subTableStart, glyphIdMap);
+                if (rebuilt is not null)
+                    subtableBytes.Add(rebuilt);
+            }
+        }
+        if (subtableBytes.Count == 0)
+            return [];
+
+        byte[] scriptList = BuildScriptList();
+        byte[] featureList = BuildFeatureList(subtableBytes.Count, "kern");
+        byte[] lookupList = BuildLookupList(subtableBytes, lookupType: 2);
+
+        using var output = new MemoryStream();
+        WriteU16(output, 1);
+        WriteU16(output, minor);
+        ushort gposHeaderSize = minor == 1 ? (ushort)14 : (ushort)10;
+        WriteU16(output, gposHeaderSize);
+        WriteU16(output, checked((ushort)(gposHeaderSize + scriptList.Length)));
+        WriteU16(output, checked((ushort)(gposHeaderSize + scriptList.Length + featureList.Length)));
+        if (minor == 1)
+            WriteU32(output, 0);
+        output.Write(scriptList);
+        output.Write(featureList);
+        output.Write(lookupList);
+        foreach (byte[] subtable in subtableBytes)
+        {
+            // LookupList already contains offsets and subtable bytes are appended by
+            // BuildLookupList, so no additional subtable stream bytes belong here.
+        }
+        return output.ToArray();
+    }
+
     internal static byte[] BuildGsub(byte[] gsub, IReadOnlyDictionary<ushort, ushort> glyphIdMap)
     {
         ArgumentNullException.ThrowIfNull(gsub);
@@ -205,6 +282,126 @@ internal static class LayoutSubsetBuilder
         return output.ToArray();
     }
 
+    private static byte[]? BuildPairPosFormat1(
+        byte[] gpos,
+        int start,
+        IReadOnlyDictionary<ushort, ushort> glyphIdMap)
+    {
+        if (start + 10 > gpos.Length)
+            throw new InvalidDataException("A GPOS PairPos subtable is truncated.");
+        if (ReadU16(gpos, start) != 1)
+            return null;
+
+        ushort coverageOffset = ReadU16(gpos, start + 2);
+        ushort valueFormat1 = ReadU16(gpos, start + 4);
+        ushort valueFormat2 = ReadU16(gpos, start + 6);
+        ushort pairSetCount = ReadU16(gpos, start + 8);
+        if ((valueFormat1 & 0xff0) != 0 || (valueFormat2 & 0xff0) != 0)
+            throw new NotSupportedException("GPOS device-table ValueRecords cannot be subset.");
+        if (pairSetCount == 0)
+            return null;
+        if (start + 10 + pairSetCount * 2 > gpos.Length)
+            throw new InvalidDataException("A GPOS PairPos offset array is truncated.");
+
+        ushort[] coverage = ReadCoverage(gpos, start + coverageOffset);
+        if (coverage.Length != pairSetCount)
+            return null;
+
+        int value1Length = ValueRecordLength(valueFormat1);
+        int value2Length = ValueRecordLength(valueFormat2);
+        var coverageGlyphs = new List<ushort>();
+        var pairSets = new List<byte[]>();
+        for (ushort i = 0; i < pairSetCount; i++)
+        {
+            ushort firstOld = coverage[i];
+            if (!glyphIdMap.TryGetValue(firstOld, out ushort firstNew))
+                continue;
+            int pairSetOffset = ReadU16(gpos, start + 10 + i * 2);
+            int sourcePairSetStart = start + pairSetOffset;
+            if (sourcePairSetStart + 2 > gpos.Length)
+                throw new InvalidDataException("A GPOS PairSet is truncated.");
+            ushort pairCount = ReadU16(gpos, sourcePairSetStart);
+            int pairRecordLength = 2 + value1Length + value2Length;
+            if ((uint)sourcePairSetStart + 2 + (ulong)pairCount * (uint)pairRecordLength > (ulong)gpos.Length)
+                throw new InvalidDataException("A GPOS PairSet is truncated.");
+
+            var pairs = new List<(ushort Second, byte[] Value)>();
+            int pos = sourcePairSetStart + 2;
+            for (ushort j = 0; j < pairCount; j++)
+            {
+                ushort secondOld = ReadU16(gpos, pos);
+                pos += 2;
+                byte[] value = new byte[value1Length + value2Length];
+                if (value.Length != 0)
+                {
+                    if (pos + value.Length > gpos.Length)
+                        throw new InvalidDataException("A GPOS PairValueRecord is truncated.");
+                    gpos.AsSpan(pos, value.Length).CopyTo(value);
+                    pos += value.Length;
+                }
+                if (glyphIdMap.TryGetValue(secondOld, out ushort secondNew))
+                    pairs.Add((secondNew, value));
+            }
+            if (pairs.Count == 0)
+                continue;
+            pairs.Sort((left, right) => left.Second.CompareTo(right.Second));
+
+            coverageGlyphs.Add(firstNew);
+            using var pairSet = new MemoryStream();
+            WriteU16(pairSet, checked((ushort)pairs.Count));
+            foreach (var pair in pairs)
+            {
+                WriteU16(pairSet, pair.Second);
+                pairSet.Write(pair.Value);
+            }
+            pairSets.Add(pairSet.ToArray());
+        }
+        if (pairSets.Count == 0)
+            return null;
+
+        byte[] coverageBytes = BuildCoverageFormat1(coverageGlyphs.ToArray());
+        int coverageAndOffsetsLength = 10 + pairSets.Count * 2;
+        ushort coverageStart = checked((ushort)coverageAndOffsetsLength);
+        int pairSetStart = coverageStart + coverageBytes.Length;
+
+        using var subtable = new MemoryStream();
+        WriteU16(subtable, 1);
+        WriteU16(subtable, coverageStart);
+        WriteU16(subtable, valueFormat1);
+        WriteU16(subtable, valueFormat2);
+        WriteU16(subtable, checked((ushort)pairSets.Count));
+
+        int pairOffset = pairSetStart;
+        foreach (byte[] pairSet in pairSets)
+        {
+            WriteU16(subtable, checked((ushort)(pairOffset)));
+            pairOffset += pairSet.Length;
+        }
+        subtable.Write(coverageBytes);
+        foreach (byte[] pairSet in pairSets)
+            subtable.Write(pairSet);
+        return subtable.ToArray();
+    }
+
+    private static int ValueRecordLength(ushort valueFormat)
+    {
+        int length = 0;
+        for (int bit = 0; bit < 4; bit++)
+            if ((valueFormat & (1 << bit)) != 0)
+                length += 2;
+        return length;
+    }
+
+    private static byte[] BuildCoverageFormat1(ushort[] glyphs)
+    {
+        using var output = new MemoryStream();
+        WriteU16(output, 1);
+        WriteU16(output, checked((ushort)glyphs.Length));
+        foreach (ushort glyph in glyphs)
+            WriteU16(output, glyph);
+        return output.ToArray();
+    }
+
     private static byte[] BuildScriptList()
     {
         using var output = new MemoryStream();
@@ -212,11 +409,11 @@ internal static class LayoutSubsetBuilder
         return output.ToArray();
     }
 
-    private static byte[] BuildFeatureList(int lookupCount)
+    private static byte[] BuildFeatureList(int lookupCount, string featureTag = "liga")
     {
         using var output = new MemoryStream();
         WriteU16(output, 1);
-        output.Write("liga"u8);
+        output.Write(System.Text.Encoding.ASCII.GetBytes(featureTag));
         WriteU16(output, 8);
         WriteU16(output, 0);
         WriteU16(output, checked((ushort)lookupCount));
@@ -225,7 +422,7 @@ internal static class LayoutSubsetBuilder
         return output.ToArray();
     }
 
-    private static byte[] BuildLookupList(IReadOnlyList<byte[]> subtableBytes)
+    private static byte[] BuildLookupList(IReadOnlyList<byte[]> subtableBytes, ushort lookupType = 4)
     {
         using var output = new MemoryStream();
         WriteU16(output, checked((ushort)subtableBytes.Count));
@@ -237,7 +434,7 @@ internal static class LayoutSubsetBuilder
         }
         foreach (byte[] subtable in subtableBytes)
         {
-            WriteU16(output, 4);
+            WriteU16(output, lookupType);
             WriteU16(output, 0);
             WriteU16(output, 1);
             WriteU16(output, 8);
