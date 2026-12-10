@@ -97,6 +97,7 @@ public class BitmapTableTests
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
     [InlineData(5)]
     public void SyntheticCbLCIndexFormatsRemapFormat17PartialSubset(int indexFormat)
     {

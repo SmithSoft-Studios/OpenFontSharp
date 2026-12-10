@@ -217,7 +217,7 @@ Reading and subsetting validate lengths, counts and offsets against the data. Tr
 ## Font subsetting
 `OpenFontSharp.Subsetting.FontSubsetter` keeps only the glyphs you use (plus `.notdef` and any composite components), renumbers them contiguously and returns the subset font with an old-to-new glyph id map. After container decoding, TrueType and CFF1 outlines are copied verbatim; CFF2 charstrings are reduced to their default instance and emitted as static CFF1, unless axis coordinates are supplied for TrueType variable-font instantiation.
 
-Opt-in subsetting overloads can retain supported GSUB ligatures, GPOS PairPos format 1 kern lookups and COLR version 0 layers plus CPAL palettes. GDEF, GPOS format 2/mark/ligature retention and COLR v1 support are not implied by the opt-in flags. `includeBitmapTables: true` supports CBLC index formats 1, 2, 3 and 5 with CBDT image format 17 partial subsets and retains other bitmap fonts whole; CBLC format 4, EBLC/EBDT and other CBDT image formats remain unsupported.
+Opt-in subsetting overloads can retain supported GSUB ligatures, GPOS PairPos format 1 kern lookups and COLR version 0 layers plus CPAL palettes. GDEF, GPOS format 2/mark/ligature retention and COLR v1 support are not implied by the opt-in flags. `includeBitmapTables: true` supports CBLC index formats 1 through 5 with CBDT image format 17 partial subsets and retains other bitmap fonts whole; EBLC/EBDT and other CBDT image formats remain unsupported.
 
 TrueType composite closure reads component data directly from glyph spans, avoiding temporary glyph-record copies during subsetting.
 
