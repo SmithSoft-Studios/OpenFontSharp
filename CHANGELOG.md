@@ -21,6 +21,8 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- CBLC partial bitmap subsetting now supports index formats 2, 3, 4 and 5 with CBDT format-17 PNG payloads. EBLC/EBDT and composite bitmap formats remain unsupported.
+- Support CBLC index format 4 sparse glyph-ID/offset pairs for format-17 CBDT partial bitmap subsets; EBLC/EBDT and composite formats remain unsupported.
 - Support CBLC index formats 2, 3 and 5 for format-17 CBDT partial bitmap subsets. Fixed-size, 16-bit offset and sparse glyph arrays are remapped; format 4 and other EBLC/EBDT cases remain unsupported.
 - Extend CBLC/CBDT partial bitmap subsetting to index formats 2, 3 and 5 with CBDT image format 17. Format 4, EBLC/EBDT and composite/image formats remain unsupported.
 - Support CBLC index format 3 for format-17 CBDT partial bitmap subsets. Formats 2 and 5 remain unsupported; EBLC/EBDT and composite formats are unchanged.
