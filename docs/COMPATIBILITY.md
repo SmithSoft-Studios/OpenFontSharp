@@ -205,6 +205,14 @@ Regression tests use the bundled Roboto Regular font (Apache-2.0) at 64 truncati
 
 `Woff2Converter.ToSfnt` converts standalone WOFF2 fonts to plain sfnt bytes, including transformed TrueType `glyf`/`loca` and `hmtx` tables. `FontSubsetter.Subset` and `OpenFontReader` use this converter. Supply `Woff2DefaultBrotliDecompressFunc.DecompressHandler` at startup, or pass a decoder directly to the converter. Without a decoder, conversion throws `NotSupportedException`; malformed data throws `InvalidDataException`. Input, declared sfnt size, and reconstructed output are limited to 128 MiB; the decompressed table-data stream is limited to 64 MiB. The converter bounds decompression and reconstruction rather than trusting file-declared allocation sizes. WOFF2 collections remain unsupported.
 
+### WOFF2 collection findings
+
+The recommended first step is to reconstruct a valid TTC from the decompressed WOFF2 payload, rather than inventing a collection API in the standalone converter. The WOFF2 collection header must be parsed before the shared table directory, member font entries must select table-directory entries without copying shared tables per member, and each member offset must be derived into a bounded TTC `sfnt` layout. The existing TTC preview/member APIs and member-offset overloads can then consume the reconstructed collection unchanged.
+
+Collection support requires a separate, explicit maximum for member count, collection directory entries, shared-table references and reconstructed TTC size. Those limits should remain below the existing 128 MiB input/output bounds and 64 MiB transformed-table stream bound. Shared table checksums and offsets must be rebuilt, duplicate table tags must remain invalid within each member, and TTC header/directory records must not reference bytes outside the reconstructed file.
+
+The lowest-risk public behavior is opt-in collection conversion through a companion `Woff2Converter.ToCollection`-style API or collection-aware overload, while existing `ToSfnt` and standalone `Read` behavior remain unchanged. Raw collection subsetting should use the existing collection-member API and remap member-local glyph IDs after TTC reconstruction. A real permissively licensed WOFF2 collection and fontTools output must compare member names, table sharing, outlines, advances and cmap mappings before implementation is considered complete.
+
 Transformed composite graphs are checked for cycles and limited to 16 nesting levels, 65,535 expanded points/contours per glyph, and 4,194,304 expanded points across the font.
 
 TrueType composite component transforms preserve fractional design-unit point coordinates; bounds floor minima and ceil maxima to enclose transformed points. The real Roboto WOFF2 check compares every converted glyph's coordinates, on-curve flags, contour endpoints and metrics against a fontTools 4.68 reference.
