@@ -4,7 +4,7 @@ Avar 2.0 is supported alongside avar 1.0 for TrueType axis instancing. Empty seg
 
 Opt-in `includeBitmapTables: true` subsetting supports CBLC index formats 1, 2, 3, 4 and 5 with CBDT image format 17. Retained PNG payloads and small glyph metrics are rebuilt with remapped glyph IDs; full bitmap fonts remain returned whole. EBLC/EBDT and other CBDT image formats remain unsupported, and no composite formats are rewritten.
 
-Opt-in layout subsets retain supported GPOS PairPos format 1 kern lookups and remap first/second glyph IDs. PairPos format 2 and device-table ValueRecords are not retained.
+Opt-in layout subsets retain supported GPOS PairPos format 1 kern lookups and remap first/second glyph IDs. They also retain GDEF GlyphClassDef format 1/2 and remap glyph classes; malformed, truncated or out-of-range class definitions throw `InvalidDataException`. PairPos format 2 and device-table ValueRecords are not retained.
 
 Basic Latin shaping applies GPOS MarkToMark lookup type 6 in opt-in mode after mark-to-base positioning. If GDEF glyph-class Mark is unavailable, the immediately previous Mark2 coverage glyph is used as the attachment base. Mark-to-ligature and complex-script shaping remain unsupported.
 
@@ -14,7 +14,7 @@ TrueType variable-font instancing applies supported MVAR hhea and OS/2 metric va
 
 Basic Latin shaping caches GSUB ligature and GPOS feature lookup indices on the parsed layout table. The cache is thread-safe and returns immutable lookup-index arrays; it does not change glyph output or advance/offset behavior.
 
-Opt-in `includeLayoutTables: true` subsetting retains supported GSUB ligature substitutions and remaps coverage, ligature and component glyph IDs. GPOS, GDEF and unsupported GSUB lookup types are not retained. Existing overloads default to layout omission, preserving previous subset output behavior.
+Opt-in `includeLayoutTables: true` subsetting retains supported GSUB ligature substitutions and remaps coverage, ligature and component glyph IDs. It also rebuilds GDEF GlyphClassDef format 1/2 with remapped glyph IDs. GPOS format 2/mark/ligature retention and unsupported GSUB lookup types remain unsupported. Existing overloads default to layout omission, preserving previous subset output behavior.
 
 TrueType composite-glyph subsetting reads component flags and IDs directly from glyph spans. This reduces temporary copies and managed allocations without changing retained outlines or glyph remapping.
 

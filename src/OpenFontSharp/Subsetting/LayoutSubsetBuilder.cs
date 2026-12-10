@@ -8,6 +8,190 @@ internal static class LayoutSubsetBuilder
     private const uint LigaTag = 0x6C696761;
     private const uint CligTag = 0x636C6967;
 
+    internal static byte[] BuildGdef(byte[] gdef, IReadOnlyDictionary<ushort, ushort> glyphIdMap)
+    {
+        ArgumentNullException.ThrowIfNull(gdef);
+        ArgumentNullException.ThrowIfNull(glyphIdMap);
+        if (gdef.Length < 12)
+            throw new InvalidDataException("The GDEF table header is truncated.");
+
+        ushort major = ReadU16(gdef, 0);
+        ushort minor = ReadU16(gdef, 2);
+        if (major != 1)
+            throw new InvalidDataException("Unsupported GDEF major version.");
+
+        int headerSize = minor switch
+        {
+            0 => 12,
+            2 => 14,
+            3 => 18,
+            _ => throw new InvalidDataException("Unsupported GDEF minor version.")
+        };
+        if (gdef.Length < headerSize)
+            throw new InvalidDataException("The GDEF table header is truncated.");
+
+        ushort glyphClassOffset = ReadU16(gdef, 4);
+        if (glyphClassOffset == 0)
+            return [];
+        if (glyphClassOffset >= gdef.Length)
+            throw new InvalidDataException("The GDEF GlyphClassDef offset is out of range.");
+
+        int classStart = glyphClassOffset;
+        if (classStart + 4 > gdef.Length)
+            throw new InvalidDataException("The GDEF GlyphClassDef table is truncated.");
+        ushort format = ReadU16(gdef, classStart);
+        if (format == 1)
+            return BuildGdefFormat1(gdef, classStart, glyphIdMap);
+        if (format == 2)
+            return BuildGdefFormat2(gdef, classStart, glyphIdMap);
+        throw new InvalidDataException("Unsupported GDEF GlyphClassDef format.");
+    }
+
+    private static byte[] BuildGdefFormat1(
+        byte[] gdef,
+        int classStart,
+        IReadOnlyDictionary<ushort, ushort> glyphIdMap)
+    {
+        ushort startGlyph = ReadU16(gdef, classStart + 2);
+        ushort glyphCount = ReadU16(gdef, classStart + 4);
+        if ((uint)classStart + 6 + (uint)glyphCount * 2 > (uint)gdef.Length)
+            throw new InvalidDataException("The GDEF GlyphClassDef format 1 table is truncated.");
+
+        ushort? first = null;
+        ushort? last = null;
+        var classes = new Dictionary<ushort, ushort>();
+        for (int i = 0; i < glyphCount; i++)
+        {
+            if (startGlyph > ushort.MaxValue - i)
+                throw new InvalidDataException("The GDEF GlyphClassDef format 1 range is out of range.");
+            ushort oldGlyph = checked((ushort)(startGlyph + i));
+            ushort glyphClass = ReadU16(gdef, classStart + 6 + i * 2);
+            if (glyphClass > 4)
+                throw new InvalidDataException("A GDEF GlyphClassDef value is out of range.");
+            if (glyphClass == 0)
+                continue;
+            if (glyphIdMap.TryGetValue(oldGlyph, out ushort newGlyph))
+            {
+                first ??= newGlyph;
+                last = newGlyph;
+                classes[newGlyph] = glyphClass;
+            }
+        }
+        if (classes.Count == 0)
+            return [];
+
+        ushort startNew = first!.Value;
+        using var output = new MemoryStream();
+        WriteU16(output, 1);
+        WriteU16(output, startNew);
+        int count = last!.Value - startNew + 1;
+        if (count < 1 || count > ushort.MaxValue)
+            throw new InvalidDataException("The remapped GDEF format 1 range is invalid.");
+        WriteU16(output, checked((ushort)count));
+        for (int i = 0; i < count; i++)
+        {
+            ushort glyph = checked((ushort)(startNew + i));
+            WriteU16(output, classes.TryGetValue(glyph, out ushort glyphClass) ? glyphClass : (ushort)0);
+        }
+        return BuildGdefTable(output.ToArray());
+    }
+
+    private static byte[] BuildGdefFormat2(
+        byte[] gdef,
+        int classStart,
+        IReadOnlyDictionary<ushort, ushort> glyphIdMap)
+    {
+        ushort rangeCount = ReadU16(gdef, classStart + 2);
+        if ((uint)classStart + 4 + (uint)rangeCount * 6 > (uint)gdef.Length)
+            throw new InvalidDataException("The GDEF GlyphClassDef format 2 table is truncated.");
+
+        var remapped = new List<(ushort Start, ushort End, ushort Class)>();
+        for (int i = 0; i < rangeCount; i++)
+        {
+            int record = classStart + 4 + i * 6;
+            ushort start = ReadU16(gdef, record);
+            ushort end = ReadU16(gdef, record + 2);
+            ushort glyphClass = ReadU16(gdef, record + 4);
+            if (end < start)
+                throw new InvalidDataException("A GDEF GlyphClassDef range is reversed.");
+            if (glyphClass > 4)
+                throw new InvalidDataException("A GDEF GlyphClassDef value is out of range.");
+            if (i != 0)
+            {
+                int previous = classStart + 4 + (i - 1) * 6;
+                ushort previousEnd = ReadU16(gdef, previous + 2);
+                ushort previousStart = ReadU16(gdef, previous);
+                if (previousStart > start || start <= previousEnd)
+                    throw new InvalidDataException("GDEF GlyphClassDef ranges must be ordered and non-overlapping.");
+            }
+
+            var retained = new SortedSet<ushort>();
+            for (int glyph = start; glyph <= end; glyph++)
+            {
+                if (glyphIdMap.TryGetValue((ushort)glyph, out ushort newGlyph))
+                    retained.Add(newGlyph);
+            }
+            if (retained.Count == 0)
+                continue;
+
+            ushort rangeStart = retained.Min;
+            ushort rangeEnd = rangeStart;
+            foreach (ushort glyph in retained.Skip(1))
+            {
+                if (glyph == checked((ushort)(rangeEnd + 1)))
+                    rangeEnd = glyph;
+                else
+                {
+                    remapped.Add((rangeStart, rangeEnd, glyphClass));
+                    rangeStart = rangeEnd = glyph;
+                }
+            }
+            remapped.Add((rangeStart, rangeEnd, glyphClass));
+        }
+        if (remapped.Count == 0)
+            return [];
+
+        remapped.Sort((left, right) => left.Start.CompareTo(right.Start));
+        var merged = new List<(ushort Start, ushort End, ushort Class)>();
+        foreach (var range in remapped)
+        {
+            if (merged.Count != 0)
+            {
+                var previous = merged[^1];
+                if (previous.End + 1 == range.Start && previous.Class == range.Class)
+                {
+                    merged[^1] = (previous.Start, range.End, previous.Class);
+                    continue;
+                }
+            }
+            merged.Add(range);
+        }
+
+        using var output = new MemoryStream();
+        WriteU16(output, 2);
+        WriteU16(output, checked((ushort)merged.Count));
+        foreach (var range in merged)
+        {
+            WriteU16(output, range.Start);
+            WriteU16(output, range.End);
+            WriteU16(output, range.Class);
+        }
+        return BuildGdefTable(output.ToArray());
+    }
+
+    private static byte[] BuildGdefTable(byte[] glyphClassDef)
+    {
+        using var output = new MemoryStream();
+        WriteU16(output, 1);
+        WriteU16(output, 0);
+        WriteU16(output, 12);
+        WriteU16(output, 0);
+        WriteU16(output, 0);
+        WriteU16(output, 0);
+        output.Write(glyphClassDef);
+        return output.ToArray();
+    }
+
     internal static byte[] BuildGpos(byte[] gpos, IReadOnlyDictionary<ushort, ushort> glyphIdMap)
     {
         ArgumentNullException.ThrowIfNull(gpos);

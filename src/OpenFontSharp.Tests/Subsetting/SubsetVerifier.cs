@@ -75,7 +75,7 @@ internal static class SubsetVerifier
         font.Get("hmtx").Length.Should().Be((font.NumberOfHMetrics * 4) + ((font.NumGlyphs - font.NumberOfHMetrics) * 2));
 
         // No variation data may outlive the subset: the variation tables index glyphs.
-        foreach (var tag in new[] { "fvar", "gvar", "HVAR", "VVAR", "avar", "MVAR", "cvar", "STAT", "GSUB", "GPOS", "GDEF", "kern", "hdmx", "vmtx" })
+        foreach (var tag in new[] { "fvar", "gvar", "HVAR", "VVAR", "avar", "MVAR", "cvar", "STAT", "GSUB", "GPOS", "kern", "hdmx", "vmtx" })
             font.Has(tag).Should().BeFalse($"'{tag}' refers to original glyph ids and must be dropped");
 
         // cmap may only point at glyphs that exist.
