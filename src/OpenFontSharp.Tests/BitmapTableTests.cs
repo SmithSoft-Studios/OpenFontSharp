@@ -7,6 +7,26 @@ namespace OpenFontSharp.Tests;
 
 public class BitmapTableTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void SyntheticEblcEbdtFormat1And5RemainUnsupportedForPartialSubsets(int indexFormat)
+    {
+        var (location, data) = BitmapTables(color: false, indexFormat);
+        using var font = Font(color: false, location, data);
+        byte[] bytes = font.ToArray();
+
+        Action act = () => FontSubsetter.Subset(
+            bytes,
+            new HashSet<ushort> { 3 },
+            includeUnicodeCmap: false,
+            includeLayoutTables: false,
+            includeColourTables: false,
+            includeBitmapTables: true);
+
+        Assert.Throws<NotSupportedException>(act);
+    }
+
     [Fact]
     public void OptInBitmapSubsetKeepsAllGlyphBitmapFontWhole()
     {
