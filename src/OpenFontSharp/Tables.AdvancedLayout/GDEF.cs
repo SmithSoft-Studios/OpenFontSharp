@@ -206,16 +206,16 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                         ushort startGlyph = classDef.startGlyph;
                         ushort[] classValues = classDef.classValueArray
                             ?? throw new InvalidOperationException("The class definition has not been parsed.");
+                        if ((uint)startGlyph + (uint)classValues.Length > (uint)inputGlyphs.Length)
+                            throw new InvalidDataException("A GDEF GlyphClassDef format 1 range is outside the glyph array.");
                         int gIndex = startGlyph;
                         for (int i = 0; i < classValues.Length; ++i)
                         {
-#if DEBUG
                             ushort classV = classValues[i];
                             if (classV > (ushort)GlyphClassKind.Component)
                             {
-
+                                throw new InvalidDataException("A GDEF GlyphClassDef value is out of range.");
                             }
-#endif
 
                             inputGlyphs[gIndex].GlyphClass = (GlyphClassKind)classValues[i];
                             gIndex++;
@@ -230,14 +230,12 @@ namespace OpenFontSharp.Tables.AdvancedLayout
                         for (int n = 0; n < records.Length; ++n)
                         {
                             ClassDefTable.ClassRangeRecord rec = records[n];
-
-#if DEBUG
-
+                            if (rec.endGlyphId >= inputGlyphs.Length)
+                                throw new InvalidDataException("A GDEF GlyphClassDef format 2 range is outside the glyph array.");
                             if (rec.classNo > (ushort)GlyphClassKind.Component)
                             {
-
+                                throw new InvalidDataException("A GDEF GlyphClassDef value is out of range.");
                             }
-#endif
 
                             GlyphClassKind glyphKind = (GlyphClassKind)rec.classNo;
                             for (int i = rec.startGlyphId; i <= rec.endGlyphId; ++i)

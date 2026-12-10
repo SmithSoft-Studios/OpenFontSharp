@@ -494,6 +494,12 @@ public static class FontSubsetter
             if (gpos.Length != 0)
                 writer.AddTable("GPOS", gpos);
         }
+        if (includeLayoutTables && tables.Has("GDEF"))
+        {
+            byte[] gdef = LayoutSubsetBuilder.BuildGdef(tables.TableBytes("GDEF"), glyphIdMap);
+            if (gdef.Length != 0)
+                writer.AddTable("GDEF", gdef);
+        }
         if (includeColourTables)
         {
             if (tables.Has("COLR") || tables.Has("CPAL"))
