@@ -9,14 +9,15 @@ public class BitmapTableTests
 {
     [Theory]
     [InlineData(1)]
+    [InlineData(2)]
     [InlineData(5)]
-    public void SyntheticEblcEbdtFormat1And5RemainUnsupportedForPartialSubsets(int indexFormat)
+    public void SyntheticEblcEbdtFormat1And2And5AreRetainedForPartialSubsets(int indexFormat)
     {
         var (location, data) = BitmapTables(color: false, indexFormat);
         using var font = Font(color: false, location, data);
         byte[] bytes = font.ToArray();
 
-        Action act = () => FontSubsetter.Subset(
+        var result = FontSubsetter.Subset(
             bytes,
             new HashSet<ushort> { 3 },
             includeUnicodeCmap: false,
@@ -24,7 +25,16 @@ public class BitmapTableTests
             includeColourTables: false,
             includeBitmapTables: true);
 
-        Assert.Throws<NotSupportedException>(act);
+        SfntInspector.Parse(result.FontData).Has("EBLC").Should().BeTrue();
+        SfntInspector.Parse(result.FontData).Has("EBDT").Should().BeTrue();
+        result.RetainedGlyphCount.Should().BeGreaterThan(0);
+        result.GlyphIdMap[3].Should().Be(1);
+        Typeface subset = FontFiles.Load(result.FontData);
+        subset.IsBitmapFont.Should().BeTrue();
+        subset.GlyphCount.Should().Be(2);
+        using var output = new MemoryStream();
+        subset.ReadBitmapContent(subset.GetGlyph(1), output);
+        output.Length.Should().BeGreaterThan(0);
     }
 
     [Fact]

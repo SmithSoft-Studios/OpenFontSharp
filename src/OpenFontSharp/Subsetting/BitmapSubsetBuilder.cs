@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace OpenFontSharp.Subsetting;
 
-/// <summary>Builds the subset form for CBLC/CBDT bitmap-only fonts.</summary>
+/// <summary>Builds the subset form for CBLC/CBDT and EBLC/EBDT bitmap-only fonts.</summary>
 internal static class BitmapSubsetBuilder
 {
     internal static (byte[] FontData, Dictionary<ushort, ushort> GlyphIdMap) Build(
@@ -24,19 +24,42 @@ internal static class BitmapSubsetBuilder
         for (int i = 0; i < glyphIds.Length; i++)
             map[glyphIds[i]] = (ushort)i;
 
-        if (!tables.TryGetValue("CBLC", out var cblcEntry) ||
-            !tables.TryGetValue("CBDT", out var cbdtEntry))
-            throw new NotSupportedException("A bitmap subset requires CBLC and CBDT tables.");
+        TableEntry locationEntry = default;
+        TableEntry dataEntry = default;
+        bool isEblc = tables.TryGetValue("EBLC", out locationEntry) &&
+                      tables.TryGetValue("EBDT", out dataEntry);
+        if (!isEblc &&
+            (!tables.TryGetValue("CBLC", out locationEntry) ||
+             !tables.TryGetValue("CBDT", out dataEntry)))
+            throw new NotSupportedException("A bitmap subset requires CBLC/CBDT or EBLC/EBDT tables.");
         if (!tables.TryGetValue("head", out _) ||
             !tables.TryGetValue("hhea", out _) ||
             !tables.TryGetValue("hmtx", out _) ||
             !tables.TryGetValue("maxp", out _))
             throw new InvalidDataException("The bitmap font lacks required metrics tables.");
 
-        byte[] cblc = fontData.AsSpan(cblcEntry.Offset, cblcEntry.Length).ToArray();
-        byte[] cbdt = fontData.AsSpan(cbdtEntry.Offset, cbdtEntry.Length).ToArray();
-        byte[] rebuiltCblc = BuildCblc(cblc, cbdt, glyphIds, map);
-        byte[] rebuiltCbdt = BuildCbdt(cblc, cbdt, glyphIds);
+        byte[] rebuiltLocation;
+        byte[] rebuiltData;
+        string locationTag;
+        string dataTag;
+        if (isEblc)
+        {
+            byte[] eblc = fontData.AsSpan(locationEntry.Offset, locationEntry.Length).ToArray();
+            byte[] ebdt = fontData.AsSpan(dataEntry.Offset, dataEntry.Length).ToArray();
+            rebuiltLocation = BuildEblc(eblc, ebdt, glyphIds, map);
+            rebuiltData = BuildEbdt(eblc, ebdt, glyphIds);
+            locationTag = "EBLC";
+            dataTag = "EBDT";
+        }
+        else
+        {
+            byte[] cblc = fontData.AsSpan(locationEntry.Offset, locationEntry.Length).ToArray();
+            byte[] cbdt = fontData.AsSpan(dataEntry.Offset, dataEntry.Length).ToArray();
+            rebuiltLocation = BuildCblc(cblc, cbdt, glyphIds, map);
+            rebuiltData = BuildCbdt(cblc, cbdt, glyphIds);
+            locationTag = "CBLC";
+            dataTag = "CBDT";
+        }
 
         byte[] head = fontData.AsSpan(tables["head"].Offset, tables["head"].Length).ToArray();
         if (head.Length < 54)
@@ -73,8 +96,8 @@ internal static class BitmapSubsetBuilder
                 ? UnicodeCmapBuilder.Build(sourceCmap, map)
                 : BuildIdentityCmap(glyphIds));
         }
-        writer.AddTable("CBLC", rebuiltCblc);
-        writer.AddTable("CBDT", rebuiltCbdt);
+        writer.AddTable(locationTag, rebuiltLocation);
+        writer.AddTable(dataTag, rebuiltData);
 
         return (writer.Build(), map);
     }
@@ -410,6 +433,285 @@ internal static class BitmapSubsetBuilder
             if (dataLength > imageRecord.Length - 9)
                 throw new InvalidDataException("The CBDT PNG payload is truncated.");
             return imageRecord;
+        }
+        return null;
+    }
+
+    private readonly record struct EbdtImage(
+        ushort OldGlyph,
+        ushort NewGlyph,
+        ushort ImageFormat,
+        ushort IndexFormat,
+        byte[] Payload,
+        byte[]? SharedMetrics,
+        uint ImageSize);
+
+    private static byte[] BuildEblc(
+        byte[] eblc,
+        byte[] ebdt,
+        ushort[] glyphIds,
+        IReadOnlyDictionary<ushort, ushort> glyphIdMap)
+    {
+        if (eblc.Length < 56)
+            throw new InvalidDataException("The EBLC strike header is truncated.");
+        if (ReadU16(eblc, 0) != 2 || ReadU16(eblc, 2) != 0)
+            throw new NotSupportedException("Only EBLC 2.0 bitmap tables are supported.");
+        uint strikeCount = ReadU32(eblc, 4);
+        if (strikeCount != 1)
+            throw new NotSupportedException("Only one EBLC strike is supported.");
+
+        var retained = new SortedSet<ushort>(glyphIds.Where(g => g != 0));
+        var records = new List<EbdtImage>();
+        foreach (ushort oldGlyph in retained)
+        {
+            if (!glyphIdMap.TryGetValue(oldGlyph, out ushort newGlyph))
+                continue;
+            EbdtImage? image = FindEbdtImage(eblc, ebdt, oldGlyph, newGlyph);
+            if (image is not null)
+                records.Add(image.Value);
+        }
+        if (records.Count == 0)
+            throw new NotSupportedException("No retained glyph has a supported format-1 or format-5 EBDT image.");
+
+        if (records.Any(r => r.ImageFormat is not (1 or 5)))
+            throw new NotSupportedException("Only EBDT image formats 1 and 5 are supported.");
+        bool hasFormat1 = records.Any(r => r.ImageFormat == 1);
+        bool hasFormat5 = records.Any(r => r.ImageFormat == 5);
+        if (hasFormat1 && hasFormat5)
+            throw new NotSupportedException("Mixed EBDT image formats 1 and 5 are not supported.");
+
+        var sourceStrike = eblc.AsSpan(8, 48).ToArray();
+        ushort first = records.Min(r => r.NewGlyph);
+        ushort last = records.Max(r => r.NewGlyph);
+        WriteU16(sourceStrike, 40, first);
+        WriteU16(sourceStrike, 42, last);
+
+        byte[] indexArray;
+        byte[] subtable;
+        if (hasFormat1)
+        {
+            ushort format1First = records.Min(r => r.NewGlyph);
+            ushort format1Last = records.Max(r => r.NewGlyph);
+            var payloads = new Dictionary<ushort, byte[]>();
+            foreach (var record in records)
+                payloads[record.NewGlyph] = record.Payload;
+
+            using var format1Subtable = new MemoryStream();
+            WriteU16(format1Subtable, 1);
+            WriteU16(format1Subtable, 1);
+            WriteU32(format1Subtable, 4);
+            uint offset = 0;
+            for (int i = format1First; i <= format1Last; i++)
+            {
+                ushort glyph = checked((ushort)i);
+                WriteU32(format1Subtable, offset);
+                if (payloads.TryGetValue(glyph, out byte[]? payload))
+                    offset = checked((uint)(offset + payload.Length));
+            }
+            WriteU32(format1Subtable, offset);
+            subtable = format1Subtable.ToArray();
+            indexArray = BuildIndexArray(format1First, format1Last, 8);
+        }
+        else
+        {
+            var firstRecord = records[0];
+            byte[] sharedMetrics = firstRecord.SharedMetrics ??
+                throw new InvalidDataException("EBDT format 5 requires shared BigGlyphMetrics.");
+            if (records.Any(r => r.SharedMetrics is null ||
+                !r.SharedMetrics.AsSpan().SequenceEqual(sharedMetrics)))
+                throw new InvalidDataException("Inconsistent shared metrics in EBDT format-5 ranges.");
+
+            var sparse = records
+                .OrderBy(r => r.NewGlyph)
+                .ToArray();
+            uint imageSize = firstRecord.ImageSize;
+            if (imageSize == 0)
+                throw new InvalidDataException("EBDT format-5 image size is zero.");
+            if (sparse.Any(r => r.ImageSize != imageSize))
+                throw new InvalidDataException("Inconsistent image sizes in EBDT format-5 ranges.");
+
+            using var format5Subtable = new MemoryStream();
+            WriteU16(format5Subtable, 5);
+            WriteU16(format5Subtable, 5);
+            WriteU32(format5Subtable, 4);
+            WriteU32(format5Subtable, imageSize);
+            format5Subtable.Write(sharedMetrics);
+            WriteU32(format5Subtable, checked((uint)sparse.Length));
+            foreach (var record in sparse)
+                WriteU16(format5Subtable, record.NewGlyph);
+            subtable = format5Subtable.ToArray();
+            indexArray = BuildIndexArray(sparse[0].NewGlyph, sparse[^1].NewGlyph, 8);
+        }
+
+        using var cblcOutput = new MemoryStream();
+        WriteU16(cblcOutput, 2);
+        WriteU16(cblcOutput, 0);
+        WriteU32(cblcOutput, 1);
+        cblcOutput.Write(sourceStrike);
+
+        int subtableArrayOffset = 56;
+        int subtableArrayLength = 8 + subtable.Length;
+        WriteU32(sourceStrike, 0, (uint)subtableArrayOffset);
+        WriteU32(sourceStrike, 4, (uint)subtableArrayLength);
+        WriteU32(sourceStrike, 8, 1);
+
+        cblcOutput.SetLength(0);
+        WriteU16(cblcOutput, 2);
+        WriteU16(cblcOutput, 0);
+        WriteU32(cblcOutput, 1);
+        cblcOutput.Write(sourceStrike);
+        cblcOutput.Write(indexArray);
+        cblcOutput.Write(subtable);
+        return cblcOutput.ToArray();
+    }
+
+    private static byte[] BuildIndexArray(ushort first, ushort last, uint extra)
+    {
+        using var output = new MemoryStream();
+        WriteU16(output, first);
+        WriteU16(output, last);
+        WriteU32(output, extra);
+        return output.ToArray();
+    }
+
+    private static byte[] BuildEbdt(
+        byte[] eblc,
+        byte[] ebdt,
+        ushort[] glyphIds)
+    {
+        if (ebdt.Length < 4)
+            throw new InvalidDataException("The EBDT table is truncated.");
+        if (ReadU16(ebdt, 0) != 2 || ReadU16(ebdt, 2) != 0)
+            throw new NotSupportedException("Only EBDT 2.0 is supported.");
+
+        var retained = new SortedSet<ushort>(glyphIds.Where(g => g != 0));
+        using var output = new MemoryStream();
+        WriteU16(output, 2);
+        WriteU16(output, 0);
+        foreach (ushort oldGlyph in retained)
+        {
+            EbdtImage? image = FindEbdtImage(eblc, ebdt, oldGlyph, oldGlyph);
+            if (image is not null)
+                output.Write(image.Value.Payload);
+        }
+        return output.ToArray();
+    }
+
+    private static EbdtImage? FindEbdtImage(
+        byte[] eblc,
+        byte[] ebdt,
+        ushort oldGlyph,
+        ushort newGlyph)
+    {
+        if (eblc.Length < 56)
+            throw new InvalidDataException("The EBLC strike header is truncated.");
+        uint arrayOffset = ReadU32(eblc, 8);
+        uint indexSize = ReadU32(eblc, 12);
+        uint subtableCount = ReadU32(eblc, 16);
+        if ((ulong)arrayOffset + indexSize > (ulong)eblc.Length || subtableCount == 0 || subtableCount > 65536)
+            throw new InvalidDataException("Unsupported EBLC strike range.");
+
+        for (uint i = 0; i < subtableCount; i++)
+        {
+            ulong record = (ulong)arrayOffset + (ulong)i * 8;
+            if (record + 8 > (ulong)eblc.Length)
+                throw new InvalidDataException("The EBLC index subtable array is truncated.");
+            ushort first = ReadU16(eblc, (int)record);
+            ushort last = ReadU16(eblc, (int)record + 2);
+            uint offset = ReadU32(eblc, (int)record + 4);
+            if (oldGlyph < first || oldGlyph > last)
+                continue;
+            uint subtable = arrayOffset + offset;
+            if ((ulong)subtable + 8 > (ulong)eblc.Length)
+                throw new InvalidDataException("The EBLC index subtable is truncated.");
+
+            ushort format = ReadU16(eblc, (int)subtable);
+            ushort imageFormat = ReadU16(eblc, (int)subtable + 2);
+            uint imageDataOffset = ReadU32(eblc, (int)subtable + 4);
+            if (imageFormat is not (1 or 5))
+                throw new NotSupportedException("Only EBDT image formats 1 and 5 are supported.");
+
+            if (format == 1)
+            {
+                if (imageFormat != 1)
+                    throw new NotSupportedException("EBLC index format 1 requires EBDT image format 1.");
+                uint count = (uint)(last - first + 1);
+                if ((ulong)subtable + 8 + (ulong)(count + 1) * 4 > (ulong)eblc.Length)
+                    throw new InvalidDataException("The EBLC format-1 offset array is truncated.");
+                int index = oldGlyph - first;
+                uint previous = ReadU32(eblc, (int)subtable + 8 + index * 4);
+                uint next = ReadU32(eblc, (int)subtable + 8 + (index + 1) * 4);
+                if (next < previous)
+                    throw new InvalidDataException("EBLC format-1 offsets are out of order.");
+                ulong format1RecordOffset = (ulong)imageDataOffset + previous;
+                uint recordLength = next - previous;
+                if (recordLength == 0)
+                    continue;
+                if (format1RecordOffset + recordLength > (ulong)ebdt.Length ||
+                    format1RecordOffset > uint.MaxValue)
+                    throw new InvalidDataException("The EBDT glyph image is outside the table.");
+                byte[] payload = ebdt.AsSpan((int)format1RecordOffset, (int)recordLength).ToArray();
+                if (payload.Length < 5)
+                    throw new InvalidDataException("The EBDT format-1 glyph image is truncated.");
+                return new EbdtImage(oldGlyph, newGlyph, imageFormat, format, payload, null, recordLength);
+            }
+            if (format is 2 or 5)
+            {
+                if (imageFormat != 5)
+                    throw new NotSupportedException("EBLC index formats 2 and 5 require EBDT image format 5.");
+                if ((ulong)subtable + 20 > (ulong)eblc.Length)
+                    throw new InvalidDataException("The EBLC format-2/5 subtable is truncated.");
+                uint imageSize = ReadU32(eblc, (int)subtable + 8);
+                byte[] sharedMetrics = eblc.AsSpan((int)subtable + 12, 8).ToArray();
+                if (imageSize == 0)
+                    throw new InvalidDataException("EBLC format-2/5 image size is zero.");
+
+                uint count = format == 5
+                    ? ReadU32(eblc, (int)subtable + 20)
+                    : (uint)(last - first + 1);
+                if (format == 5)
+                {
+                    if (count > 65536 ||
+                        (ulong)subtable + 24 + (ulong)count * 2 > (ulong)eblc.Length)
+                        throw new InvalidDataException("The EBLC format-5 glyph array is truncated.");
+                    bool found = false;
+                    uint position = 0;
+                    for (uint j = 0; j < count; j++)
+                    {
+                        ushort sparseGlyph = ReadU16(eblc, (int)subtable + 24 + (int)j * 2);
+                        if (j > 0)
+                        {
+                            ushort previous = ReadU16(eblc, (int)subtable + 24 + (int)(j - 1) * 2);
+                            if (sparseGlyph <= previous)
+                                throw new InvalidDataException("EBLC format-5 glyph IDs are not ordered.");
+                        }
+                        if (sparseGlyph == oldGlyph)
+                        {
+                            found = true;
+                            position = j;
+                        }
+                    }
+                    if (!found)
+                        continue;
+                    ulong sparseRecordOffset = (ulong)imageDataOffset + (ulong)position * imageSize;
+                    if (sparseRecordOffset + imageSize > (ulong)ebdt.Length ||
+                        sparseRecordOffset > uint.MaxValue)
+                        throw new InvalidDataException("The EBDT format-5 glyph image is outside the table.");
+                    byte[] payload = ebdt.AsSpan((int)sparseRecordOffset, (int)imageSize).ToArray();
+                    return new EbdtImage(oldGlyph, newGlyph, imageFormat, format, payload, sharedMetrics, imageSize);
+                }
+
+                if (oldGlyph < first)
+                    continue;
+                uint format2Position = (uint)(oldGlyph - first);
+                ulong format2RecordOffset = (ulong)imageDataOffset + (ulong)format2Position * imageSize;
+                if (format2RecordOffset + imageSize > (ulong)ebdt.Length ||
+                    format2RecordOffset > uint.MaxValue)
+                    throw new InvalidDataException("The EBDT format-5 glyph image is outside the table.");
+                byte[] format2Payload = ebdt.AsSpan((int)format2RecordOffset, (int)imageSize).ToArray();
+                return new EbdtImage(oldGlyph, newGlyph, imageFormat, format, format2Payload, sharedMetrics, imageSize);
+            }
+            throw new NotSupportedException($"EBLC index format {format} is not supported.");
         }
         return null;
     }
