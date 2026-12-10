@@ -8,6 +8,25 @@ namespace OpenFontSharp.Tests;
 public class BitmapTableTests
 {
     [Fact]
+    public void OptInBitmapSubsetKeepsAllGlyphBitmapFontWhole()
+    {
+        byte[] bytes = FontFiles.Bytes(FontFiles.BitmapFlags);
+        var face = FontFiles.Load(bytes);
+        var all = Enumerable.Range(0, face.GlyphCount).Select(i => (ushort)i).ToHashSet();
+
+        var result = FontSubsetter.Subset(
+            bytes,
+            all,
+            includeUnicodeCmap: false,
+            includeLayoutTables: false,
+            includeColourTables: false,
+            includeBitmapTables: true);
+
+        Assert.Empty(result.GlyphIdMap);
+        Assert.Equal(bytes, result.FontData);
+    }
+
+    [Fact]
     public void OptInBitmapSubsetRejectsPartialStrikeRewrite()
     {
         byte[] bytes = FontFiles.Bytes(FontFiles.BitmapFlags);

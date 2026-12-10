@@ -21,6 +21,7 @@ All notable changes are recorded here. Versions follow [Semantic Versioning](htt
 - Opt-in `FontReadOptions` can skip advanced layout, variation, color, SVG, MATH, hinting, or vertical-metric groups while retaining required typeface data. Existing read overloads and reserved `ReadFlags` behavior are unchanged; `Typeface.WasTableSkipped` distinguishes skipped tables from absent ones.
 
 ### Fixed
+- Complete opt-in bitmap subsetting behavior remains limited: CBLC/CBDT bitmap fonts are returned whole when every glyph is retained, while partial subsets reject strike rewriting explicitly.
 - Add an opt-in bitmap-table subsetting control. Bitmap-only fonts remain whole by default; `includeBitmapTables: true` explicitly rejects partial strike rewriting instead of emitting stale CBLC/CBDT offsets.
 - Retain supported GPOS PairPos format 1 kern lookups in opt-in layout subsets, with remapped first/second glyph IDs and basic positioning ValueRecords.
 - Add Mark-to-Mark GPOS positioning coverage fallback so Mark2 glyphs are found from Mark2 coverage even when GDEF mark classification is absent. Synthetic lookup-type-6 behavior is pinned.
