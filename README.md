@@ -1,7 +1,15 @@
 # OpenFontSharp
+
+[![NuGet](https://img.shields.io/nuget/v/OpenFontSharp?label=NuGet)](https://www.nuget.org/packages/OpenFontSharp)
+[![Downloads](https://img.shields.io/nuget/dt/OpenFontSharp?label=downloads)](https://www.nuget.org/packages/OpenFontSharp)
+
 OpenFontSharp is a lightweight, pure C# library for reading font metadata, character mappings, glyph outlines, and OpenType tables. It also provides measurement, basic shaping, and font-subsetting utilities for document applications. It is based on [Typography.OpenFont](https://github.com/LayoutFarm/Typography).
 
 **Website:** [openfontsharp.smithsoft.co.za](https://openfontsharp.smithsoft.co.za/)
+
+**Building PDFs in .NET?** OpenFontSharp is the font engine inside [TrinePDF](https://trinepdf.smithsoft.co.za/),
+SmithSoft's PDF library for .NET: text, tables, forms, HTML and Markdown to PDF, encryption and signatures.
+[Register for a key and the full documentation](https://licensehub.smithsoft.co.za/register).
 
 ## Installation
 
