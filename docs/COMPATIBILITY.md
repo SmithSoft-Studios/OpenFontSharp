@@ -1,5 +1,7 @@
 # Nullable contracts and compatibility
 
+Name-table records are decoded according to platform and encoding. Platform 0 and Windows platform 3 Unicode encodings 0, 1 and 10 use UTF-16BE. Macintosh platform encodings use registered Macintosh code pages. Windows legacy CJK encodings 2-6 are skipped rather than misdecoded as UTF-8. Convenience properties select Windows US English first, then other English, Mac English and the first decodable record; `NameEntry.NameRecords` exposes the raw record metadata and decoded value. Malformed name records, storage offsets and unsupported name-table formats throw `InvalidDataException`.
+
 Avar 2.0 is supported alongside avar 1.0 for TrueType axis instancing. Empty segment maps, VarIdxMap-backed delta indices and VarStore region deltas are handled; malformed counts, offsets and unsupported maps throw InvalidDataException or NotSupportedException. CFF2 non-default instancing remains unsupported. A synthetic FontTools avar2 endpoint fixture is committed for validation; no real-font avar2 outline comparison is claimed.
 
 Opt-in `includeBitmapTables: true` subsetting supports CBLC index formats 1, 2, 3, 4 and 5 with CBDT image formats 17, 18 and 19, plus EBLC index formats 1 and 2/5 with EBDT image formats 1 and 5. Retained payloads and metrics are rebuilt with remapped glyph IDs; full bitmap fonts remain returned whole. Other EBDT/CBDT image formats and composite formats remain unsupported.
