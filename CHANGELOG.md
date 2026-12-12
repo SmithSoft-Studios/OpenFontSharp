@@ -2,6 +2,11 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org) and are set by git tags (`vMAJOR.MINOR.PATCH[-prerelease]`, matching `<Version>` in `src/OpenFontSharp/OpenFontSharp.csproj`).
 
+## [Unreleased]
+
+### Fixed
+- Decode OpenType name-table records by platform and encoding instead of encoding ID alone. Convenience properties prefer Windows US English, then English, Mac English and the first decodable record; `NameEntry.NameRecords` exposes raw platform/encoding/language/name-ID metadata. Supported Macintosh code pages and UTF-16BE Unicode names are decoded, while Windows legacy CJK encodings are skipped.
+
 ## [1.5.0]
 
 ### Added

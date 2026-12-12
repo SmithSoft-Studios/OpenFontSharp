@@ -111,6 +111,8 @@ var member = reader.Read(File.OpenRead("Fonts.ttc"), memberOffset)
 
 `Read` cannot select an entire collection at offset zero: use `ReadPreview` to obtain a member offset. A collection-level preview has no `NameEntry` or `OS2Table`; inspect its members instead. The legacy `ReadFlags` values remain reserved and do not restrict loaded tables. For a functional typeface that omits selected optional tables, use `ReadWithOptions`:
 
+Name-table convenience properties prefer Windows US English, then other English, Mac English and the first decodable record. `NameEntry.NameRecords` exposes the raw platform, encoding, language, name ID and decoded value for localised-name consumers. Unicode names use UTF-16BE; supported Macintosh script encodings use code-page decoding, while unsupported Windows legacy CJK encodings are skipped.
+
 ```csharp
 var typeface = new OpenFontReader().ReadWithOptions(
     File.OpenRead("Font.ttf"),
