@@ -14,10 +14,6 @@ namespace OpenFontSharp
     public class Glyph
     {
 
-        /// <summary>
-        /// glyph info has only essential layout detail (this is our extension)
-        /// </summary>
-        readonly bool _onlyLayoutEssMode;
         bool _hasOrgAdvWidth;       //FOUND in all mode
 
         internal Glyph(
@@ -315,7 +311,6 @@ namespace OpenFontSharp
         private Glyph(ushort glyphIndex)
         {
             //for Clone_NO_BuildingInstructions()
-            _onlyLayoutEssMode = true;
             GlyphIndex = glyphIndex;
         }
 
