@@ -123,7 +123,9 @@ public class CffSubsetBuilderTests
                 .Select(Convert.ToHexString));
         actual.LocalSubrs.Should().HaveCount(2);
         actual.LocalSubrs[0].Select(Convert.ToHexString).Should().Equal(original.LocalSubrs[0].Select(Convert.ToHexString));
-        actual.LocalSubrs[1].Select(Convert.ToHexString).Should().Equal(original.LocalSubrs[1].Select(Convert.ToHexString));
+        // No retained glyph calls FD 1's subroutine, so it keeps its slot but is only a return.
+        actual.LocalSubrs[1].Should().HaveCount(original.LocalSubrs[1].Length);
+        actual.LocalSubrs[1][0].Should().Equal(Return);
     }
 
     [Fact]
@@ -179,6 +181,80 @@ public class CffSubsetBuilderTests
         actual.Cids.Should().Equal(0, 45);
     }
 
+    // ── Unreached subroutines ──
+
+    private const byte CallSubr = 10;
+    private const byte CallGsubr = 29;
+    private const byte Return = 11;
+
+    [Fact]
+    public void NameKeyedFont_ReplacesSubroutinesNoRetainedGlyphReaches_KeepingTheirNumbers()
+    {
+        // Glyph 1 calls local subroutine 0, which calls global subroutine 1. Glyph 2 calls local subroutine 2.
+        // With fewer than 1240 subroutines the bias is 107, so subroutine n is called with the number n - 107.
+        byte[][] global = [[Int(1), Return], [Int(2), Return]];
+        byte[][] local = [[Int(1 - 107), CallGsubr, Return], [Int(4), Return], [Int(5), Return]];
+        var cff = CffWithSubrs(global, local,
+            [[EndChar], [Int(0 - 107), CallSubr, EndChar], [Int(2 - 107), CallSubr, EndChar]]);
+
+        var subset = CffSubsetBuilder.Build(cff, [0, 1]);
+        var (globalAfter, localAfter) = InspectSubrs(subset);
+
+        globalAfter.Should().HaveCount(2, "the subroutine count sets the bias, so it must not change");
+        globalAfter[0].Should().Equal(Return);
+        globalAfter[1].Should().Equal(global[1]);
+        localAfter.Should().HaveCount(3);
+        localAfter[0].Should().Equal(local[0]);
+        localAfter[1].Should().Equal(Return);
+        localAfter[2].Should().Equal(Return);
+    }
+
+    [Fact]
+    public void CidKeyedFont_ReplacesLocalSubroutinesNoRetainedGlyphReaches()
+    {
+        // Glyph 1 uses FD 1 and calls its local subroutine 0; nothing calls subroutine 1.
+        byte[][] fd1Subrs = [[Int(5), Return], [Int(6), Return]];
+        byte[][] glyphs = [[Int(1), EndChar], [Int(0 - 107), CallSubr, EndChar], [Int(3), EndChar], [Int(4), EndChar], [Int(5), EndChar]];
+        var source = MinimalCidCff(fdSelectFormat: 0, glyphs, fd1Subrs);
+
+        var actual = InspectCidCff(CffSubsetBuilder.Build(source, [0, 1]));
+
+        actual.LocalSubrs[1].Should().HaveCount(2);
+        actual.LocalSubrs[1][0].Should().Equal(fd1Subrs[0]);
+        actual.LocalSubrs[1][1].Should().Equal(Return);
+    }
+
+    /// <summary>A name-keyed CFF table (ISOAdobe charset) with the given subroutines and charstrings.</summary>
+    private static byte[] CffWithSubrs(byte[][] globalSubrs, byte[][] localSubrs, byte[][] charStrings)
+    {
+        byte[] header = [1, 0, 4, 1];
+        byte[] nameIndex = [0, 1, 1, 1, 2, (byte)'T'];
+        byte[] emptyIndex = [0, 0];
+        byte[] globalIndex = WriteIndex(globalSubrs);
+        byte[] charStringsIndex = WriteIndex(charStrings);
+        byte[] privateDict = [.. Long(6), OpSubrs]; // local subroutines follow the six-byte Private DICT
+        byte[] TopDict(int charStringsOffset, int priv) =>
+            [.. Long(charStringsOffset), OpCharStrings, .. Long(privateDict.Length), .. Long(priv), OpPrivate];
+
+        int charStringsOffset = header.Length + nameIndex.Length + IndexLength(TopDict(0, 0).Length) + emptyIndex.Length + globalIndex.Length;
+        int privateOffset = charStringsOffset + charStringsIndex.Length;
+        byte[] topIndex = WriteIndex([TopDict(charStringsOffset, privateOffset)]);
+
+        return [.. header, .. nameIndex, .. topIndex, .. emptyIndex, .. globalIndex, .. charStringsIndex, .. privateDict, .. WriteIndex(localSubrs)];
+    }
+
+    private static (byte[][] Global, byte[][] Local) InspectSubrs(byte[] cff)
+    {
+        var nameIndex = ReadIndex(cff, cff[2]);
+        var topIndex = ReadIndex(cff, nameIndex.End);
+        var stringIndex = ReadIndex(cff, topIndex.End);
+        var globalSubrs = ReadIndex(cff, stringIndex.End);
+        var topDict = ReadDict(topIndex.Items[0]);
+        int privateSize = topDict[OpPrivate][0], privateOffset = topDict[OpPrivate][1];
+        var privateDict = ReadDict(cff.AsSpan(privateOffset, privateSize).ToArray());
+        return (globalSubrs.Items, ReadIndex(cff, privateOffset + privateDict[OpSubrs][0]).Items);
+    }
+
     private static byte Int(int value) => (byte)(value + 139); // one-byte operand, -107..107
 
     /// <summary>A two-glyph name-keyed CFF table (ISOAdobe charset, empty Private DICT).</summary>
@@ -229,12 +305,12 @@ public class CffSubsetBuilderTests
         return (charStrings.Items, sids);
     }
 
-    private static byte[] MinimalCidCff(byte fdSelectFormat)
+    private static byte[] MinimalCidCff(byte fdSelectFormat, byte[][]? glyphs = null, byte[][]? fd1Subrs = null)
     {
         byte[] header = [1, 0, 4, 1];
         byte[] nameIndex = [0, 1, 1, 1, 2, (byte)'T'];
         byte[] emptyIndex = [0, 0];
-        byte[][] charStrings = Enumerable.Range(0, 5).Select(i => new[] { Int(i + 1), EndChar }).ToArray();
+        byte[][] charStrings = glyphs ?? Enumerable.Range(0, 5).Select(i => new[] { Int(i + 1), EndChar }).ToArray();
         byte[] charStringsIndex = WriteIndex(charStrings);
         byte[] charset = [0, 0, 12, 0, 30, 0, 45, 0, 90];
         byte[] fdSelect = fdSelectFormat == 0
@@ -242,7 +318,7 @@ public class CffSubsetBuilderTests
             : [3, 0, 4, 0, 0, 0, 0, 2, 1, 0, 3, 0, 0, 4, 1, 0, 5];
 
         byte[] privateDict = [.. Long(6), OpSubrs];
-        byte[][] localSubrs = [WriteIndex([[11]]), WriteIndex([[12, 11]])];
+        byte[][] localSubrs = [WriteIndex([[11]]), WriteIndex(fd1Subrs ?? [[12, 11]])];
         byte[][] fontDicts =
         [
             [.. Long(privateDict.Length), .. Long(0), OpPrivate],
