@@ -6,10 +6,13 @@ namespace OpenFontSharp.Subsetting;
 /// </summary>
 /// <remarks>
 /// <para>
-/// CharStrings are copied verbatim. Global and local subroutines are kept whole, so
-/// every subroutine call in a retained charstring still resolves to the same code (and
-/// the subroutine bias, which depends on the subroutine count, is unchanged). This
-/// keeps the subset simple and exact at the cost of some size.
+/// CharStrings are copied verbatim. Global and local subroutine INDEXes keep every slot,
+/// so every subroutine call in a retained charstring still resolves to the same number
+/// (and the subroutine bias, which depends on the subroutine count, is unchanged), but a
+/// subroutine that no retained glyph reaches is replaced by a bare <c>return</c>. CJK
+/// fonts keep most of their outline data in subroutines: Noto Sans CJK has over 28,000
+/// local subroutines in one font DICT, close to a megabyte, which a subset of a few
+/// glyphs no longer carries.
 /// </para>
 /// <para>
 /// Not supported, and reported with <see cref="NotSupportedException"/>: fonts with
@@ -112,13 +115,17 @@ public static class CffSubsetBuilder
         var glyphs = ExpandSeacComponents(cff, charStrings, sids, globalSubrs, localSubrs, retainedGlyphs);
         expandedGlyphs = glyphs;
 
+        var usedGlobal = new HashSet<int>();
+        var usedLocal = new HashSet<int>();
+        var scanner = new CharStringScanner(cff, globalSubrs, localSubrs, usedGlobal, usedLocal);
+        foreach (var glyph in glyphs)
+            scanner.FindSeac(charStrings.Item(cff, glyph));
+
         // Pieces copied verbatim.
         var nameBytes = cff.AsSpan(nameIndex.Start, nameIndex.End - nameIndex.Start).ToArray();
         var stringBytes = cff.AsSpan(stringIndex.Start, stringIndex.End - stringIndex.Start).ToArray();
-        var globalSubrBytes = cff.AsSpan(globalSubrs.Start, globalSubrs.End - globalSubrs.Start).ToArray();
-        var localSubrBytes = localSubrs is { } local
-            ? cff.AsSpan(local.Start, local.End - local.Start).ToArray()
-            : [];
+        var globalSubrBytes = Index.WriteReached(cff, globalSubrs, usedGlobal);
+        var localSubrBytes = localSubrs is { } local ? Index.WriteReached(cff, local, usedLocal) : [];
 
         // Rebuilt pieces.
         var charsetBytes = BuildCharset(sids, glyphs);
@@ -209,10 +216,6 @@ public static class CffSubsetBuilder
                 localSubrs = privateDict.Has(OpSubrs)
                     ? Index.Read(cff, privateOffset + privateDict.Int(OpSubrs, 0))
                     : null;
-                localSubrBytes = localSubrs is { } local
-                    ? cff.AsSpan(local.Start, local.End - local.Start).ToArray()
-                    : [];
-
                 var privateEntries = privateDict.Without(OpSubrs);
                 privateBytes = localSubrs is null
                     ? privateEntries
@@ -222,16 +225,24 @@ public static class CffSubsetBuilder
             sourceFontDicts[fd] = new CidFontDict(dict, hasPrivate, privateBytes, localSubrBytes, localSubrs);
         }
 
+        var usedGlobal = new HashSet<int>();
+        var usedLocal = new HashSet<int>[fdArray.Count];
         foreach (var glyph in retainedGlyphs)
         {
             int fd = sourceSelectors[glyph];
-            var scanner = new CharStringScanner(cff, globalSubrs, sourceFontDicts[fd].LocalSubrs);
+            usedLocal[fd] ??= [];
+            var scanner = new CharStringScanner(cff, globalSubrs, sourceFontDicts[fd].LocalSubrs, usedGlobal, usedLocal[fd]);
             if (scanner.UsesSeac(charStrings.Item(cff, glyph)))
             {
                 throw new NotSupportedException(
                     $"Glyph {glyph} is built with the deprecated 'seac' accent operator, whose " +
                     "components this subsetter does not follow.");
             }
+        }
+        for (int fd = 0; fd < fdArray.Count; fd++)
+        {
+            if (sourceFontDicts[fd].LocalSubrs is { } local && usedLocal[fd] is { } reached)
+                sourceFontDicts[fd] = sourceFontDicts[fd] with { LocalSubrBytes = Index.WriteReached(cff, local, reached) };
         }
 
         var usedFds = retainedGlyphs.Select(glyph => sourceSelectors[glyph]).Distinct().Order().ToArray();
@@ -242,7 +253,7 @@ public static class CffSubsetBuilder
 
         var nameBytes = cff.AsSpan(nameIndex.Start, nameIndex.End - nameIndex.Start).ToArray();
         var stringBytes = cff.AsSpan(stringIndex.Start, stringIndex.End - stringIndex.Start).ToArray();
-        var globalSubrBytes = cff.AsSpan(globalSubrs.Start, globalSubrs.End - globalSubrs.Start).ToArray();
+        var globalSubrBytes = Index.WriteReached(cff, globalSubrs, usedGlobal);
         var charsetBytes = BuildCharset(cids, retainedGlyphs);
         var charStringsBytes = Index.Write(retainedGlyphs.Select(glyph => charStrings.Item(cff, glyph).ToArray()).ToList());
         // The CFF specification requires FDSelect in every CID-keyed font, even when only one FD remains.
@@ -639,6 +650,22 @@ public static class CffSubsetBuilder
             return ms.ToArray();
         }
 
+        /// <summary>
+        /// Writes <paramref name="index"/> with the same number of items, copying those in <paramref name="reached"/>
+        /// and replacing every other item by a single <c>return</c> operator, so subroutine numbers keep their meaning.
+        /// </summary>
+        public static byte[] WriteReached(byte[] data, Index index, IReadOnlySet<int> reached)
+        {
+            if (index.Count == 0)
+                return [0, 0];
+
+            byte[] unreached = [11]; // return
+            var items = new byte[index.Count][];
+            for (int i = 0; i < index.Count; i++)
+                items[i] = reached.Contains(i) ? index.Item(data, i).ToArray() : unreached;
+            return Write(items);
+        }
+
         private static int OffSizeFor(int maxOffset)
             => maxOffset <= 0xFF ? 1 : maxOffset <= 0xFFFF ? 2 : maxOffset <= 0xFFFFFF ? 3 : 4;
     }
@@ -736,10 +763,16 @@ public static class CffSubsetBuilder
     }
 
     /// <summary>
-    /// Walks Type 2 charstrings, following subroutine calls, just far enough to spot the
-    /// deprecated <c>seac</c> form of <c>endchar</c> (four accent arguments).
+    /// Walks Type 2 charstrings, following subroutine calls, to spot the deprecated <c>seac</c>
+    /// form of <c>endchar</c> (four accent arguments) and to record, in the sets given, the
+    /// global and local subroutines the charstrings reach.
     /// </summary>
-    private sealed class CharStringScanner(byte[] cff, Index globalSubrs, Index? localSubrs)
+    private sealed class CharStringScanner(
+        byte[] cff,
+        Index globalSubrs,
+        Index? localSubrs,
+        HashSet<int>? reachedGlobal = null,
+        HashSet<int>? reachedLocal = null)
     {
         private const int MaxDepth = 10;
 
@@ -878,6 +911,7 @@ public static class CffSubsetBuilder
             int count = subrs.Count;
             int bias = count < 1240 ? 107 : count < 33900 ? 1131 : 32768;
 
+            (global ? reachedGlobal : reachedLocal)?.Add(number + bias);
             Run(subrs.Item(cff, number + bias), depth + 1);
         }
 

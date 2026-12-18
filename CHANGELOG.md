@@ -2,6 +2,11 @@
 
 All notable changes are recorded here. Versions follow [Semantic Versioning](https://semver.org) and are set by git tags (`vMAJOR.MINOR.PATCH[-prerelease]`, matching `<Version>` in `src/OpenFontSharp/OpenFontSharp.csproj`).
 
+## [Unreleased]
+
+### Changed
+- CFF subsets keep every global and local subroutine slot, so subroutine numbers and their bias are unchanged, but replace each subroutine no retained glyph reaches with a bare `return`. CJK fonts keep most of their outline data in subroutines: a six-glyph subset of Noto Sans CJK fell from 974 KB of CFF data to 92 KB.
+
 ## [1.5.1]
 
 ### Fixed
